@@ -3,7 +3,7 @@
 const VERSION = 'gd-v0.7.0';
 const SHELL = [
   './', './index.html', './app.js', './store.js', './db.js', './google.js', './config.js', './ui.js', './device.js', './types.js',
-  './media.js', './checks.js', './tiff.js', './files.js', './work.js', './capture.js', './samples.js', './street.js', './numbers.js', './settings.js', './packs.js', './importer.js', './exporter.js', './shop.js', './web.js', './site-pages.js', './papel.png', './zip.js', './scans.js', './backup.js', './merge3.js', './version.js',
+  './media.js', './checks.js', './tiff.js', './files.js', './work.js', './capture.js', './samples.js', './street.js', './numbers.js', './settings.js', './packs.js', './importer.js', './exporter.js', './shop.js', './scans.js', './web.js', './site-pages.js', './papel.png', './zip.js', './backup.js', './merge3.js', './version.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 const LIB_HOST = 'cdn.jsdelivr.net';

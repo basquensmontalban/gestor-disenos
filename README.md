@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.7.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la pestaña Web, la conexión con la tienda online y las fichas de escaneos ficha a ficha.
+Versión 0.7.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 38 archivos.
+8. Espera a que termine la barra de subida. Deben aparecer 37 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -109,13 +109,14 @@ Para pasar a la app un montón de ilustraciones escaneadas, una ficha por imagen
 - **El nombre** se propone a partir del nombre del archivo (`zorro_lector.tif` → «Zorro lector»). Los nombres de escáner o de cámara (`scan0002`, `IMG_2034`) no se usan. Sin nombre también se guarda: queda en «Revisar».
 - **Guardar y siguiente** (o **Intro** en el nombre, o **Ctrl + Intro** desde cualquier campo, en el ordenador). La obra queda creada con su código y sale la imagen siguiente.
 - **Lo que se repite se queda puesto** para la siguiente: tipo, origen, autoría, estado, ¿vender?, fecha y los campos del tipo. El nombre, las temáticas y la descripción empiezan vacíos en cada ficha (las temáticas de la anterior salen las primeras en las sugerencias).
+- **Vender en la web**: enciéndelo para crear ya los productos de esa imagen. Marca qué se vende (lámina, camiseta, original…), su sección y su precio, y escribe la descripción para el cliente si la tienes. Es lo mismo que añadir la variante a mano en la ficha y marcar **Vender en la web**: el producto sale en la pestaña **Web** y en **Ajustes › Tienda online**. Productos, secciones y precios se quedan puestos para la siguiente imagen; las descripciones, no.
 - **Qué se guarda de cada imagen**: una foto reducida (para la galería, el catálogo…) y, si no lo quitas en Más datos, **el archivo original a tamaño completo** como archivo «escaneo», con su comprobación de resolución. Si un TIFF no se puede enseñar, se guarda solo el original y la ficha se queda sin foto.
 - **Otros botones**:
   - **Saltar**: la deja para el final.
   - **Va con D012**: añade la imagen a la obra que acabas de guardar (otra versión, un detalle, la página de atrás…).
   - **A otra obra…**: la añade a una obra que ya existe, con buscador.
   - **Papelera**: la quita de la lista sin guardarla. El archivo original sigue donde lo tenías.
-  - **Crear las N que quedan sin rellenar**: una obra por imagen con lo que está puesto, marcadas «Revisar» para completarlas otro día.
+  - **Crear las N que quedan sin rellenar**: una obra por imagen con lo que está puesto, marcadas «Revisar» para completarlas otro día. No crea productos para la web.
 - **Se puede cerrar cuando quieras**: las imágenes que quedan esperan en el aparato (también si cierras la app) y Diseños enseña la franja **Escaneos por pasar a ficha** para seguir. Quedan solo en el aparato donde las soltaste hasta que tienen ficha.
 - **Se pueden soltar más imágenes** encima de la ventana mientras está abierta: se añaden al final.
 - **Escaneos muy grandes**: cada original se guarda en el aparato hasta que sube a Drive, igual que cualquier archivo. Con muchos TIFF enormes, mejor hacerlo en el ordenador.
@@ -322,7 +323,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva excepto `config.js`** (así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 37; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.7.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › La app › **Buscar actualización**.

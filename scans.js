@@ -5,13 +5,14 @@
 import * as st from './store.js';
 import { kvGet, kvSet, blobGet, blobSet, blobDel } from './db.js';
 import { D, setDevice, setDeviceIn } from './device.js';
-import { SELL } from './types.js';
+import { SELL, SHOP_SECTIONS } from './types.js';
 import { measure } from './checks.js';
 import { decodeImage, makeThumb, fmtSize } from './media.js';
 import { addPhotos, addAttachments } from './files.js';
 import { openWork, fieldCtl } from './work.js';
 import { pickWork } from './capture.js';
-import { h, icon, field, inp, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, tagsInput, nav } from './ui.js';
+import { proposedSection } from './shop.js';
+import { h, icon, field, inp, num, numInput, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, tagsInput, nav } from './ui.js';
 
 export const SCAN_ACCEPT = 'image/jpeg,image/png,image/tiff,.jpg,.jpeg,.png,.tif,.tiff';
 const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
@@ -114,6 +115,27 @@ async function putImage(workId, it, p, { keep, role }) {
   if (keep || !photos) await addAttachments([new File([blob], it.name, { type: it.mime })], { workId, role, pre: { meas: p?.meas || null, thumb: p?.thumb || null } });
 }
 
+// ── Productos para la web ───────────────────────────────────
+// Cada soporte marcado (lámina, camiseta…) es una variante con «Vender en la web»: lo mismo que se hace a mano en la ficha.
+const SHOP_CHANNEL = 'Tienda propia';
+function addProducts(workId, items) {
+  for (const [code, x] of Object.entries(items)) {
+    const v = st.createVariant(workId, code);
+    if (!v) continue;
+    const patch = {};
+    const price = num(x.price);
+    if (price > 0) patch.price = st.round(price);
+    if ((st.S.settings.channels || []).includes(SHOP_CHANNEL)) patch.channels = [SHOP_CHANNEL];
+    if (Object.keys(patch).length) st.updateVariant(v.id, patch);
+    st.updateShop(v.id, { on: true, sec: x.sec || '' });
+  }
+}
+function sectionSelect(value, onchange) {
+  const groups = [...new Set(SHOP_SECTIONS.map((x) => x.group))];
+  return h('select', { class: 'inp', onchange: (e) => onchange(e.target.value) }, h('option', { value: '', selected: !value }, 'Elegir…'),
+    groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((x) => x.group === gr).map((x) => h('option', { value: x.id, selected: x.id === value }, x.name)))));
+}
+
 // ── Pantalla ficha a ficha ──────────────────────────────────
 let open = null;   // la hoja abierta (solo una a la vez)
 
@@ -149,19 +171,21 @@ export async function resumeScans() {
   const keepT = st.getType(D.lastType) ? D.lastType : st.types()[0]?.id || '';
   const sticky = {
     typeId: keepT, origin: D.lastOrigin || 'Digital', authors: st.me() ? [st.me()] : [], sell: '', date: '',
-    state: {}, fields: {}, role: {}, keep: D.scanKeep !== false, prevThemes: [],
+    state: {}, fields: {}, role: {}, web: {}, keep: D.scanKeep !== false, prevThemes: [],
   };
   let cur = null;           // la ficha que se está rellenando
   const fresh = (it) => {
     const type = st.getType(sticky.typeId);
     const states = type?.workStates || [];
     return {
-      id: it.id, name: nameFromFile(it.name), fromFile: !!nameFromFile(it.name), themes: [], descInt: '',
+      id: it.id, name: nameFromFile(it.name), fromFile: !!nameFromFile(it.name), themes: [], descInt: '', descEs: '', descCa: '',
       state: sticky.state[sticky.typeId] || (states.includes('Escaneada') ? 'Escaneada' : states[0] || ''),
       fields: { ...(sticky.fields[sticky.typeId] || {}) },
     };
   };
   const roleOf = (type) => sticky.role[type?.id] || (type?.fileRoles?.includes('escaneo') ? 'escaneo' : 'archivo');
+  // Productos puestos para este tipo: { on, items: { soporte: { sec, price } } }.
+  const webOf = (typeId) => (sticky.web[typeId] ||= { on: false, items: {} });
   const item = () => Q[idx] || null;
 
   const next = async () => {
@@ -177,7 +201,11 @@ export async function resumeScans() {
     if (!it || busy) return;
     const type = st.getType(sticky.typeId);
     if (!type) return toast('Elige el tipo');
+    const web = webOf(type.id);
+    const items = web.on ? web.items : {};
+    if (web.on && !Object.keys(items).length) return toast('Marca qué se vende (lámina, camiseta…) o apaga «Vender en la web».', { ms: 5000 });
     busy = true; s.refresh();
+    let made = null;
     try {
       const p = await prepOf(it);
       const fields = { ...cur.fields };
@@ -187,7 +215,12 @@ export async function resumeScans() {
         state: cur.state, sell: sticky.sell, themes: cur.themes, descInt: cur.descInt, fields,
         review: cur.name ? null : { on: true, note: 'Falta el nombre' },
       });
+      made = w.id;
+      const texts = { descEs: cur.descEs, descCa: cur.descCa };
+      if (web.on || texts.descEs || texts.descCa) st.updateWork(w.id, { ...texts, ...(web.on && !sticky.sell ? { sell: 'si' } : {}) }, { log: false });
       await putImage(w.id, it, p, { keep: sticky.keep, role: roleOf(type) });
+      addProducts(w.id, items);
+      const nWeb = Object.keys(items).length;
       // Lo de esta ficha se queda para la siguiente.
       sticky.state[type.id] = cur.state;
       sticky.fields[type.id] = { ...cur.fields };
@@ -196,10 +229,14 @@ export async function resumeScans() {
       done.push({ workId: w.id });
       lastWork = w.id;
       await dequeue(it.id);
-      toast(`${w.code} guardada${cur.name ? '' : ' (sin nombre: queda en «Revisar»)'}`, { ms: 2200 });
+      toast(`${w.code} guardada${cur.name ? '' : ' (sin nombre: queda en «Revisar»)'}${nWeb ? ` · ${nWeb} producto${nWeb === 1 ? '' : 's'} para la web` : ''}`, { ms: 2200 });
     } catch (e) {
       console.warn(e);
+      // La obra a medias se retira para que al reintentar no salga repetida; lo escrito sigue en la ficha.
+      if (made && Q.includes(it)) st.trashWork(made);
       toast('No se ha podido guardar: ' + e.message, { ms: 8000 });
+      busy = false; s.refresh();
+      return;
     }
     busy = false;
     next();
@@ -237,7 +274,7 @@ export async function resumeScans() {
     const type = st.getType(sticky.typeId);
     if (!n || !type) return;
     if (!(await confirmSheet(`¿Crear ${n} ficha${n === 1 ? '' : 's'} sin rellenar?`,
-      `Cada imagen será una obra de ${type.name}${sticky.authors.length ? ' de ' + sticky.authors.map((a) => st.person(a)?.name).filter(Boolean).join(' y ') : ''}, con el nombre del archivo cuando se pueda. Quedan marcadas «Revisar» para completarlas otro día.`,
+      `Cada imagen será una obra de ${type.name}${sticky.authors.length ? ' de ' + sticky.authors.map((a) => st.person(a)?.name).filter(Boolean).join(' y ') : ''}, con el nombre del archivo cuando se pueda. Quedan marcadas «Revisar» para completarlas otro día.${webOf(type.id).on ? ' No se crean productos para la web: se añaden al completar cada ficha.' : ''}`,
       { ok: 'Crearlas' }))) return;
     busy = true;
     const bar = h('i', { style: 'width:0%' });
@@ -329,14 +366,38 @@ export async function resumeScans() {
         sticky.keep ? field('Qué es', select(roles.map((r) => [r, r]), roleOf(type), { onchange: (e) => { sticky.role[type.id] = e.target.value; } })) : null));
     more.addEventListener('toggle', () => setDeviceIn('open', 'scanMore', more.open, { quiet: true }));
 
+    // Tienda: los productos marcados, su sección y su precio se quedan puestos para la siguiente.
+    const sups = (type?.supports || []).filter((x) => !x.hidden);
+    const web = webOf(sticky.typeId);
+    const area = (key, ph) => { const t = h('textarea', { class: 'inp', rows: 2, placeholder: ph }, cur[key]); t.addEventListener('input', () => { cur[key] = t.value.trim(); }); return t; };
+    const shop = !sups.length ? null : h('div', { class: 'scan-shop' },
+      toggle('Vender en la web', web.on, 'Crea ya los productos de esta imagen, y salen en la pestaña Web', (on) => { web.on = on; s.refresh(); }),
+      web.on ? [
+        field('Qué se vende', chips(sups.map((x) => [x.code, x.name]), Object.keys(web.items), (codes) => {
+          web.items = Object.fromEntries(codes.map((c) => [c, web.items[c] || { sec: proposedSection({ type: type.id }, { support: c }), price: '' }]));
+          s.refresh();
+        }, { multi: true })),
+        sups.filter((x) => web.items[x.code]).map((x) => {
+          const it2 = web.items[x.code];
+          const price = numInput(it2.price, { placeholder: '€', 'aria-label': `Precio de ${x.name}` });
+          price.addEventListener('input', () => { it2.price = price.value.trim(); });
+          return h('div', { class: 'scan-prod' },
+            field(`${x.name}: sección`, sectionSelect(it2.sec, (v) => { it2.sec = v; })),
+            field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', price));
+        }),
+        field('Descripción en castellano', area('descEs', 'La que lee el cliente (opcional)')),
+        field('Descripción en catalán', area('descCa', 'La que lee el cliente (opcional)')),
+        h('p', { class: 'hint' }, 'Productos, secciones y precios se quedan puestos para la siguiente imagen. Lo que falte se completa después en la ficha.'),
+      ] : null);
+
     const form = h('div', { class: 'scan-form' },
       field('Nombre', nameI, cur.fromFile ? 'Sacado del nombre del archivo: cámbialo si no vale. Sin nombre también se guarda.' : 'Sin nombre también se guarda (queda en «Revisar»).'),
       field('Tipo', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), sticky.typeId, (v) => {
         if (!v) return;
         sticky.state[sticky.typeId] = cur.state; sticky.fields[sticky.typeId] = { ...cur.fields };
         sticky.typeId = v;
-        const keepName = cur.name; const keepThemes = cur.themes; const keepDesc = cur.descInt;
-        cur = { ...fresh(it), name: keepName, fromFile: cur.fromFile, themes: keepThemes, descInt: keepDesc };
+        const keepName = cur.name; const keepThemes = cur.themes; const { descInt, descEs, descCa } = cur;
+        cur = { ...fresh(it), name: keepName, fromFile: cur.fromFile, themes: keepThemes, descInt, descEs, descCa };
         s.refresh();
       }, { allowNone: false })),
       type?.letterBy ? field('Origen', chips(Object.keys(type.letterBy.map), sticky.origin, (v) => { sticky.origin = v; }, { allowNone: false })) : null,
@@ -344,6 +405,7 @@ export async function resumeScans() {
       type ? field('Estado', chips(type.workStates, cur.state, (v) => { cur.state = v; }, { allowNone: false })) : null,
       field('Temáticas', tagsInput(cur.themes, themeOpts, (v) => { cur.themes = v; }, sticky.prevThemes.length ? 'Añadir… (las de la anterior salen primero)' : 'Añadir…')),
       field('¿La queréis vender?', chips(SELL, sticky.sell, (v) => { sticky.sell = v; })),
+      shop,
       more,
       h('button', { class: 'btn primary block', disabled: busy, onclick: save }, busy ? 'Guardando…' : Q.length === 1 ? 'Guardar y terminar' : 'Guardar y siguiente'),
       fine() ? h('p', { class: 'hint', style: 'text-align:center' }, 'Intro en el nombre, o Ctrl + Intro desde cualquier campo, guarda y pasa a la siguiente.') : null,
