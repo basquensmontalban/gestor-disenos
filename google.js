@@ -19,8 +19,10 @@ export function redirectUri() {
   return location.origin + location.pathname.replace(/index\.html$/, '');
 }
 
-export function login({ silent = false } = {}) {
+// change: elegir otra cuenta. Si no, se propone siempre la de los datos de este aparato.
+export function login({ silent = false, change = false } = {}) {
   const state = st.uid();
+  localStorage.setItem('login_silent', silent ? '1' : '0');
   localStorage.setItem('oauth_state', state);
   const p = new URLSearchParams({
     client_id: CONFIG.GOOGLE_CLIENT_ID,
@@ -30,7 +32,10 @@ export function login({ silent = false } = {}) {
     include_granted_scopes: 'true',
     state,
   });
+  const email = st.meta.account?.email;
+  if (email && !change) p.set('login_hint', email);
   if (silent) p.set('prompt', 'none');
+  else if (change || !email) p.set('prompt', 'select_account');
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
 }
 
@@ -73,7 +78,65 @@ export function logout() {
 
 export class AuthError extends Error {}
 
-export async function api(url, opts = {}, { raw = false } = {}) {
+export async function api(url, opts, how) {
+  await ensureAccount();
+  return call(url, opts, how);
+}
+
+// ── ¿De quién es esta conexión? ──
+// Antes de leer o escribir nada en Drive se comprueba que la cuenta es la de los datos de este aparato.
+let verified = null;
+let checking = null;
+export const hooks = { askOwner: null, otherSilent: null };   // preguntas y avisos (los pone app.js)
+function ensureAccount() {
+  const t = token();
+  if (t && t === verified) return Promise.resolve();
+  checking = checking || checkAccount(t).finally(() => { checking = null; });
+  return checking;
+}
+const canSee = async (id) => {
+  try { await call(`${DRIVE}/files/${id}?fields=id`); return true; } catch (e) { if (e.status === 404) return false; throw e; }
+};
+async function checkAccount(t) {
+  const u = (await call(`${DRIVE}/about?fields=user(permissionId,emailAddress)`)).user || {};
+  if (!u.permissionId) throw new Error('Google no ha dicho qué cuenta es.');
+  const account = { id: u.permissionId, email: u.emailAddress || '' };
+  const m = st.meta;
+  let same = m.account ? m.account.id === account.id : true;
+  // Datos de una versión que no apuntaba la cuenta: si no se ve su carpeta, puede que sean de otra.
+  if (!m.account && m.folderId && !(await canSee(m.folderId))) {
+    const answer = await hooks.askOwner?.(account);
+    if (!answer) { localStorage.removeItem('gtoken'); throw new AuthError('cuenta sin confirmar'); }
+    same = answer === 'same';
+  }
+  if (same) {
+    m.account = account;
+    await st.saveMeta();
+    verified = t;
+    return;
+  }
+  // La reconexión automática nunca cambia de cuenta por su cuenta: hay que elegirlo.
+  if (localStorage.getItem('login_silent') === '1') {
+    localStorage.removeItem('gtoken');
+    localStorage.setItem('silent_failed', String(Date.now()));
+    hooks.otherSilent?.(m.account, account);
+    throw new AuthError('otra cuenta');
+  }
+  // Lo apartado por una versión que no apuntaba la cuenta es de esta si se ve su carpeta.
+  let from;
+  if (!(await st.boxOf('acct:' + account.id))) {
+    const box = await st.boxOf(st.UNKNOWN_BOX);
+    if (box?.meta?.folderId && (await canSee(box.meta.folderId))) from = st.UNKNOWN_BOX;
+  }
+  const pending = m.dirty ? 1 : 0;
+  await st.switchAccount(account, from);
+  sessionStorage.setItem('account_switched', JSON.stringify({ to: account.email, from: m.account?.email || '', pending }));
+  localStorage.setItem('account_switch', String(Date.now()));   // avisa a las otras ventanas abiertas
+  location.reload();
+  await new Promise(() => {});
+}
+
+async function call(url, opts = {}, { raw = false } = {}) {
   const t = token();
   if (!t) throw new AuthError('sin sesión');
   const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
@@ -265,7 +328,11 @@ async function syncFiles(root) {
         await patchMeta(f.driveId, { name });
         Object.assign(f, { dname: name, u: st.stamp() });
       }
-    } catch (e) { guard(e); }
+    } catch (e) {
+      // La carpeta de la obra ya no existe o es de otra cuenta: se hará una nueva en la próxima sincronización.
+      if (e.status === 404 && w && !f.driveId) { w.folderId = null; w.folderName = null; w.folderParent = null; w.u = st.stamp(); }
+      guard(e);
+    }
   }
 
   // Lo borrado del todo en la app va a la papelera de Drive (allí se puede recuperar 30 días).
@@ -285,6 +352,23 @@ export async function driveQuota() {
     if (!q.usage) return null;
     return { used: gb(+q.usage), limit: q.limit ? gb(+q.limit) : 'sin límite', ratio: q.limit ? +q.usage / +q.limit : 0 };
   } catch { return null; }
+}
+
+// Obras cuyas carpetas o archivos no se ven desde esta cuenta: entraron con otra cuenta de Google.
+// Las que no tienen nada en Drive salen aparte, porque no se puede saber de dónde son.
+export async function foreignWorks() {
+  const out = { other: [], unknown: [] };
+  const todo = [...st.works()];
+  const one = async () => {
+    for (let w; (w = todo.shift());) {
+      const ids = [w.folderId, ...st.alive(st.S.files).filter((f) => f.workId === w.id && !f.trashed).map((f) => f.driveId)].filter(Boolean);
+      if (!ids.length) { out.unknown.push(w); continue; }
+      for (const id of ids) if (!(await canSee(id))) { out.other.push(w); break; }
+    }
+  };
+  await ensureAccount();
+  await Promise.all([one(), one(), one(), one()]);
+  return out;
 }
 
 // ¿Queda algo por subir en este aparato?
@@ -354,6 +438,7 @@ async function doSync() {
   let cleared = false;   // se ha quitado la marca de «cambios por subir»…
   let uploaded = false;  // …y la subida ha terminado bien
   try {
+    await ensureAccount();
     const folder = await ensureFolder();
 
     if (!m.fileId) m.fileId = await findOne(`name='${STATE_FILE}' and '${folder}' in parents and trashed=false`);

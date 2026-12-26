@@ -61,6 +61,16 @@ function section(key, title, extra, ...kids) {
 
 const whoDots = (ids) => (ids || []).map((id) => st.person(id)).filter(Boolean).map((p) => h('span', { class: 'who', style: `background:${p.color}`, title: p.name }));
 
+// Lo que enseñan las fichas, para saber si hay algo nuevo que dibujar (las marcas internas no cuentan).
+const sigOf = (...x) => JSON.stringify(x, (k, v) => (['u', 'eb', 'folderId', 'folderName', 'folderParent', 'dparent'].includes(k) ? undefined : v));
+const workSig = (id) => {
+  const w = st.getWork(id);
+  if (!w) return '';
+  const vs = st.variantsOf(id);
+  return sigOf(w, vs, vs.map((v) => st.samplesOf(v.id)), st.photosOf(id), st.attachmentsOf(id), st.alive(st.S.asks).filter((a) => a.workId === id), st.getType(w.type), st.people(), st.S.settings);
+};
+const variantSig = (vid) => { const v = st.getVariant(vid); return v ? sigOf(v, st.getWork(v.workId), st.samplesOf(vid), st.photosOf(v.workId), st.getType(st.getWork(v.workId)?.type), st.people(), st.S.settings) : ''; };
+
 // ── Ficha ──────────────────────────────────────────────────
 let cur = null;
 export const currentWorkId = () => cur?.id || null;
@@ -71,7 +81,7 @@ export function openWork(id) {
   if (cur) cur.sheet.close();
   if (!st.getWork(id)) return;
   let self = false;     // el cambio viene de esta ficha: no hace falta redibujarla entera
-  let stale = false;    // ha llegado un cambio de fuera mientras se escribía
+  let hero = null;      // la foto de cabecera ya cargada: al redibujar se reutiliza y no salta nada
   let headEl = null;
 
   const save = (patch, rebuild = false) => {
@@ -94,7 +104,7 @@ export function openWork(id) {
     const prog = st.completeness(w);
     setKids(headEl, 
       h('div', { class: 'fhero' },
-        cover ? thumbImgNow(cover, () => openPhoto(cover.id, { onChange: () => s.refresh(true) })) : h('div', { class: 'muted', style: 'padding:24px' }, 'Sin foto todavía'),
+        cover ? (hero?.id === cover.id && hero.el.src ? hero : (hero = { id: cover.id, el: thumbImgNow(cover, () => openPhoto(cover.id, { onChange: () => s.refresh(true) })) })).el : h('div', { class: 'muted', style: 'padding:24px' }, 'Sin foto todavía'),
         h('button', { class: 'btn small', onclick: () => pickPhotos() }, icon('camera'), cover ? 'Más fotos' : 'Añadir foto')),
       h('div', { class: 'staterow' },
         h('button', { class: 'statebtn', title: 'Pasar al siguiente paso', onclick: () => {
@@ -273,18 +283,18 @@ export function openWork(id) {
     ]);
   }
 
-  const s = openSheet('', build, { live: true, side: true, onClose: () => { cur = null; nav.rerender?.(); } });
-  const redraw = s.refresh;
-  s.refresh = (force = false) => {
-    if (self) return;
+  const s = openSheet('', build, { live: true, side: true, sig: () => workSig(id), onClose: () => { cur = null; nav.rerender?.(); } });
+  const auto = s.auto;
+  s.auto = () => {
+    if (self) return s.seen();
     const w = st.getWork(id);
-    if (!w || w.trashed) { s.close(); return; }
-    const a = document.activeElement;
-    if (!force && s.body.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { stale = true; return; }
-    stale = false;
-    redraw();
+    if (!w || w.trashed) s.close(); else auto();
   };
-  s.body.addEventListener('focusout', () => setTimeout(() => { if (stale) s.refresh(); }, 80));
+  const redraw = s.refresh;
+  s.refresh = () => {
+    const w = st.getWork(id);
+    if (!w || w.trashed) s.close(); else redraw();
+  };
 
   // Arrastrar archivos desde el ordenador: JPG/HEIC/WEBP van a Fotos; el resto, a Archivos.
   const sheetEl = s.body.parentElement;
@@ -350,7 +360,7 @@ export function openVariant(vid, onClose) {
     const text = (key, props = {}) => { const i = inp({ value: v[key] ?? '', ...props }); i.addEventListener('change', () => upd({ [key]: i.value.trim() })); return i; };
     const number = (key, unit) => { const i = numInput(v[key]); i.addEventListener('change', () => { const n = num(i.value); upd({ [key]: n === null || isNaN(n) ? null : n }); }); return h('div', { class: 'inline' }, i, unit ? h('span', { class: 'unit' }, unit) : null); };
     marginEl = h('div');
-    setTimeout(fillMargin, 0);
+    fillMargin();
     const warn = w ? st.warningsFor(w).filter((t) => t.startsWith(v.code + ':')) : [];
     const sups = (type?.supports || []).filter((x) => !x.hidden || x.code === v.support);
     return [
@@ -387,7 +397,7 @@ export function openVariant(vid, onClose) {
         h('button', { class: 'btn small', onclick: () => { const c = st.duplicateVariant(vid); s.close(); if (c) openVariant(c.id, onClose); } }, icon('copy'), 'Duplicar'),
         h('button', { class: 'btn small danger', onclick: () => { const copy = st.deleteVariant(vid); s.close(); toast('Variante eliminada', { action: 'Deshacer', onAction: () => { st.restoreVariant(copy); onClose?.(); } }); } }, icon('trash'), 'Eliminar')),
     ];
-  }, { live: true, onClose: () => onClose?.() });
+  }, { live: true, sig: () => variantSig(vid), onClose: () => onClose?.() });
 }
 
 // ── Historial de la ficha ──────────────────────────────────

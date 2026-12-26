@@ -127,16 +127,46 @@ export const pickFile = async (accept) => (await pickFiles(accept))[0] || null;
 
 // ── Hojas inferiores (con botón «atrás» de Android) ────────
 export const sheets = [];
+// ¿Hay un botón del ratón o un dedo apretado? Entonces no se redibuja: se perdería el toque.
+let pressing = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { pressing = false; }, true);
 let ignorePop = 0;
-export function openSheet(title, render, { live = false, side = false, onClose = null, cls = '' } = {}) {
+export function openSheet(title, render, { live = false, side = false, onClose = null, cls = '', sig = null } = {}) {
   const body = h('div', { class: 'sheet-body' });
   const titleEl = h('h2', {}, title);
+  // sig: resumen de los datos que enseña la hoja. Si no han cambiado, no se redibuja al sincronizar.
+  let lastSig = null;
+  let stale = false;     // ha llegado un cambio mientras se escribía: se enseña al terminar
+  let anchorT;
+  const typing = () => body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  const flushStale = () => {
+    if (!stale || !sheets.includes(s) || typing()) return;
+    if (pressing) { setTimeout(flushStale, 120); return; }
+    s.refresh();
+  };
+  body.addEventListener('focusout', () => setTimeout(flushStale, 80));
   const s = {
+    // Redibujo automático (sincronización, cambios desde otra parte): sin molestar a quien está usando la hoja.
+    auto() {
+      const k = sig ? sig() : null;
+      if (sig && k === lastSig && !stale) return;
+      lastSig = k;
+      if (typing() || pressing) { stale = true; if (pressing) setTimeout(flushStale, 120); return; }
+      s.refresh();
+    },
+    seen() { lastSig = sig ? sig() : null; },
     body, live, side, title: titleEl, head: null,
     refresh() {
       const out = render(s);
       if (out === null) return;
+      stale = false;
+      s.seen();
       const st0 = body.scrollTop;
+      // Sin esto, el navegador «compensa» la altura de las fotos al volver a cargarse y la página baja sola.
+      body.style.overflowAnchor = 'none';
+      clearTimeout(anchorT);
+      anchorT = setTimeout(() => { body.style.overflowAnchor = ''; }, 1200);
       body.replaceChildren(...[].concat(out).flat(Infinity).filter(Boolean));
       body.scrollTop = st0;
     },

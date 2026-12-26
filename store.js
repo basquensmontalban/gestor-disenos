@@ -66,7 +66,7 @@ export async function setBase(data, md5, { parent } = {}) {
   base = data ? (typeof data === 'string' ? JSON.parse(data) : clone(data)) : null;
   meta.baseMd5 = base ? md5 || null : null;
   if (parent !== undefined) parentBase = parent ? clone(parent) : null;
-  await kvSetMany({ state: S, meta, base, parentBase });
+  if (!frozen) await kvSetMany({ state: S, meta, base, parentBase });
 }
 // ¿De qué versión común partir para juntar «remote» con lo de aquí?
 //  · Lo normal: el otro aparato partió de lo último que subió este (remote.parentId === base.syncId).
@@ -105,16 +105,42 @@ function ensure() {
   fixCodes();
 }
 
-export const saveMeta = () => kvSet('meta', meta);
+// Al cambiar de cuenta esta ventana deja de escribir: lo que tiene en memoria es de la cuenta anterior.
+let frozen = false;
+export const freeze = () => { frozen = true; };
+export const saveMeta = () => (frozen ? Promise.resolve() : kvSet('meta', meta));
 // Espera a que todo quede escrito en el aparato (antes de salir de la página).
-export async function flush() { await kvSet('state', S); await saveMeta(); }
+export async function flush() { if (frozen) return; await kvSet('state', S); await saveMeta(); }
 
 // Guarda y avisa a la interfaz. local=true marca que hay cambios por subir.
 export function commit({ local = true } = {}) {
+  if (frozen) return;
   if (local) meta.dirty = true;
   kvSet('state', S);
   saveMeta();
   listeners.forEach((f) => f({ local }));
+}
+
+// ── Una caja por cuenta de Google ──────────────────────────
+// Lo guardado en el aparato es de la cuenta «meta.account». Al entrar con otra, lo de la primera se aparta entero
+// (con sus cambios sin subir) y se saca lo de la nueva, o se empieza vacío y se baja de su Drive. Nunca se juntan.
+const BOX = ['state', 'meta', 'base', 'parentBase', 'localBackups', 'scanQueue'];
+export const UNKNOWN_BOX = 'acct:sin-identificar';
+export const boxOf = (key) => kvGet(key);
+export async function switchAccount(account, fromKey = 'acct:' + account.id) {
+  // Otra ventana de la app puede haberlo hecho ya.
+  if ((await kvGet('meta'))?.account?.id === account.id) { freeze(); return; }
+  await flush();
+  const old = { at: Date.now() };
+  for (const k of BOX) old[k] = await kvGet(k);
+  const next = (await kvGet(fromKey)) || {};
+  let oldKey = meta.account ? 'acct:' + meta.account.id : UNKNOWN_BOX;
+  if (!meta.account && (await kvGet(oldKey))) oldKey += '-' + Date.now();
+  freeze();
+  const put = { [fromKey]: undefined, [oldKey]: old };
+  for (const k of BOX) put[k] = next[k];
+  put.meta = { ...(next.meta || {}), account };
+  await kvSetMany(put);
 }
 
 // Sustituye todo por una copia. Lo que no esté en la copia se marca como borrado

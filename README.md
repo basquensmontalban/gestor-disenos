@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.7.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
+Versión 0.7.1 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -306,6 +306,14 @@ Tienda/
 - Si los dos aparatos sincronizan **exactamente a la vez**, la app lo detecta y vuelve a juntar los cambios: no se pierde ninguno.
 - Las preguntas de la calle apuntadas a la vez en los dos aparatos se suman: cada una es un registro aparte.
 
+## Cada cuenta de Google, por separado
+
+- Los datos de cada aparato son **de una cuenta**: se ve cuál en Ajustes › Cuenta de Google.
+- **Cambiar de cuenta** (en el mismo sitio): lo de la cuenta de antes se guarda aparte en el aparato, con sus cambios sin subir, y se ve solo lo de la nueva. Al volver a la primera, vuelve lo suyo. Nunca se juntan.
+- La reconexión automática no cambia de cuenta: si Google entra con otra, la app no sincroniza y pide **Conectar**.
+- Lo apuntado antes de conectar por primera vez pasa a la primera cuenta con la que se conecte.
+- **Buscar obras de otra cuenta**: enseña las que se mezclaron con versiones anteriores a la 0.7.1, para llevarlas a la papelera. Las que no tienen fotos ni archivos salen aparte, porque no se sabe de dónde son.
+
 ## Copias de seguridad
 
 - **Automáticas** en Drive › Tienda › Copias de seguridad (cada día, cada 3 días o cada semana). Se guardan las últimas 30 y la primera de cada mes para siempre.
@@ -325,7 +333,7 @@ Llegará en las fases siguientes:
 
 **Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 37; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
 
-Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.7.1`).
+Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.7.2`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › La app › **Buscar actualización**.
 Usad todos los aparatos con la misma versión: uno con una versión antigua no sube nada hasta actualizarse.
 

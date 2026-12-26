@@ -6,7 +6,7 @@ import { DESTS, SELL } from './types.js';
 import { thumbImg, looksLikePhoto } from './files.js';
 import { openWork, currentWorkId } from './work.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
-import { renderSettings, welcome, whoCheck } from './settings.js';
+import { renderSettings, welcome, whoCheck, askOwner } from './settings.js';
 import { renderNumbers } from './numbers.js';
 import { renderWeb, refreshSite, siteOpen } from './web.js';
 import { renderSamples } from './samples.js';
@@ -225,7 +225,7 @@ function rerender() {
   if (typing) { if (tab === 'works' && refill) refill(); }
   else render();
   refreshSite();
-  sheets.filter((s) => s.live).forEach((s) => s.refresh());
+  sheets.filter((s) => s.live).forEach((s) => s.auto());
 }
 function setTab(t) {
   tab = tabOn(t) ? t : 'works';
@@ -339,6 +339,13 @@ async function start() {
   st.onChange(({ local }) => { rerender(); if (local) scheduleSync(); });
   onDeviceChange(() => { applyChrome(); rerender(); scheduleSync(); });
   g.onStatus(renderPill);
+  // Otra ventana ha cambiado de cuenta: esta deja de guardar y se vuelve a abrir con los datos nuevos.
+  addEventListener('storage', (e) => { if (e.key === 'account_switch') { st.freeze(); location.reload(); } });
+  g.hooks.askOwner = askOwner;
+  g.hooks.otherSilent = (mine, other) => toast(`Google ha entrado con ${other.email}, pero estos datos son de ${mine?.email || 'otra cuenta'}. No se ha mezclado nada: toca «Conectar».`, { ms: 12000 });
+  const sw = JSON.parse(sessionStorage.getItem('account_switched') || 'null');
+  sessionStorage.removeItem('account_switched');
+  if (sw) toast(`Ahora ves los datos de ${sw.to}. Los de ${sw.from || 'la cuenta anterior'} están guardados aparte${sw.pending ? ', con sus cambios sin subir' : ''}.`, { ms: 12000 });
   render();
   renderPill();
   if (res && backWork) openWork(backWork);

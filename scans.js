@@ -173,6 +173,7 @@ export async function resumeScans() {
     typeId: keepT, origin: D.lastOrigin || 'Digital', authors: st.me() ? [st.me()] : [], sell: '', date: '',
     state: {}, fields: {}, role: {}, web: {}, keep: D.scanKeep !== false, prevThemes: [],
   };
+  let shown = null;         // la imagen que se está viendo
   let cur = null;           // la ficha que se está rellenando
   const fresh = (it) => {
     const type = st.getType(sticky.typeId);
@@ -332,12 +333,15 @@ export async function resumeScans() {
     sh.title.textContent = `Imagen ${idx + 1} de ${Q.length}`;
 
     // Vista previa (se rellena cuando está lista).
-    const pv = h('div', { class: 'scan-pv' }, h('div', { class: 'scan-wait' }, 'Leyendo la imagen…'));
+    // Al redibujar la misma imagen se reutiliza: así no parpadea ni mueve la página.
+    const newItem = shown?.id !== it.id;
+    if (newItem) shown = { id: it.id, pv: h('div', { class: 'scan-pv' }, h('div', { class: 'scan-wait' }, 'Leyendo la imagen…')) };
+    const pv = shown.pv;
     const info = h('p', { class: 'muted scan-info' }, it.name, ' · ', fmtSize(it.size));
     prepOf(it).then((p) => {
       if (cur?.id !== it.id) return;
       if (p.missing) { dequeue(it.id).then(next); return; }
-      pv.replaceChildren(p.url ? h('img', { src: p.url, alt: '' }) : h('div', { class: 'scan-wait' }, icon('image'), 'Sin vista previa'));
+      if (newItem) pv.replaceChildren(p.url ? h('img', { src: p.url, alt: '' }) : h('div', { class: 'scan-wait' }, icon('image'), 'Sin vista previa'));
       const m = p.meas;
       info.replaceChildren([it.name, fmtSize(it.size), m?.w ? `${m.w.toLocaleString('es-ES')} × ${m.h.toLocaleString('es-ES')} px` : '', m?.ppp ? `${m.ppp} ppp` : ''].filter(Boolean).join(' · '));
       if (p.err) info.after(h('p', { class: 'note-box' }, p.err));
@@ -346,7 +350,7 @@ export async function resumeScans() {
     const nameI = inp({ value: cur.name, placeholder: 'Nombre de la obra', enterkeyhint: 'next', autocomplete: 'off' });
     nameI.addEventListener('input', () => { cur.name = nameI.value.trim(); cur.fromFile = false; });
     nameI.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save(); } });
-    if (fine()) setTimeout(() => { nameI.focus(); nameI.select(); }, 60);
+    if (fine() && newItem) setTimeout(() => { nameI.focus(); nameI.select(); }, 60);
 
     const themeOpts = [...new Set([...sticky.prevThemes, ...st.suggestions('themes')])];
     const roles = [...new Set([...(type?.fileRoles || []), 'archivo'])];

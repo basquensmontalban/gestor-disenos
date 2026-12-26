@@ -61,6 +61,7 @@ export function renderSettings(main) {
   main.replaceChildren(h('div', { class: 'narrow' },
     card('Cuenta de Google',
       status === 'nocfg' ? h('div', { class: 'note-box' }, 'Falta poner el ID de cliente en el archivo config.js (paso 3 de las instrucciones). Mientras tanto la app funciona, pero solo guarda en este aparato.') : null,
+      m.account?.email ? h('p', {}, 'Los datos que ves son de ', h('b', {}, m.account.email), '.') : null,
       h('p', { class: 'muted' }, status === 'auth' ? 'Sin conectar: lo que apuntéis se queda en este aparato hasta conectar.'
         : m.lastSync ? `Última sincronización: ${fmtDateTime(m.lastSync)}` : 'Todavía no se ha sincronizado.'),
       g.sync.error ? h('p', { class: 'err' }, g.sync.error) : null,
@@ -69,7 +70,9 @@ export function renderSettings(main) {
       h('div', { class: 'btn-row' },
         g.configured() && !g.token() ? h('button', { class: 'btn primary', onclick: () => g.login() }, 'Conectar') : null,
         g.token() ? h('button', { class: 'btn', onclick: () => g.syncNow() }, 'Sincronizar ahora') : null,
-        g.token() ? h('button', { class: 'btn', onclick: async () => { if (await confirmSheet('¿Desconectar este aparato?', 'Los datos siguen en Drive y en este aparato. Para volver a sincronizar habrá que conectar otra vez.', { ok: 'Desconectar' })) { g.logout(); nav.rerender(); } } }, 'Desconectar') : null),
+        g.token() ? h('button', { class: 'btn', onclick: async () => { if (await confirmSheet('¿Desconectar este aparato?', 'Los datos siguen en Drive y en este aparato. Para volver a sincronizar habrá que conectar otra vez.', { ok: 'Desconectar' })) { g.logout(); nav.rerender(); } } }, 'Desconectar') : null,
+        g.configured() && m.account ? h('button', { class: 'btn', onclick: changeAccount }, 'Cambiar de cuenta') : null),
+      g.token() ? h('button', { class: 'linkbtn', onclick: foreignSheet }, 'Buscar obras de otra cuenta') : null,
       g.everConnected() ? toggle('Reconectar al abrir la app', localStorage.getItem('auto_reconnect') !== '0', 'Google pide renovar el permiso cada hora', (on) => localStorage.setItem('auto_reconnect', on ? '1' : '0')) : null,
     ),
 
@@ -291,6 +294,54 @@ export function welcome() {
     h('button', { class: 'btn block', onclick: () => { localStorage.setItem('welcome_seen', '1'); s.close(); whoCheck(true); } }, 'Ahora no'),
   ]);
   return true;
+}
+
+async function changeAccount() {
+  if (!(await confirmSheet('¿Cambiar de cuenta?', 'Cada cuenta tiene sus propias obras y no se mezclan. Las de ahora se quedan guardadas aparte en este aparato y vuelven cuando entres otra vez con su cuenta.', { ok: 'Elegir cuenta' }))) return;
+  await st.flush();
+  g.login({ change: true });
+}
+
+// Datos de una versión que no apuntaba la cuenta, y desde la cuenta con la que se ha entrado no se ve su carpeta.
+export function askOwner(account) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const n = st.works().length;
+    const s = openSheet('¿De qué cuenta son estas obras?', () => [
+      h('p', {}, `Has entrado con ${account.email}. En este aparato hay ${n} obra${n === 1 ? '' : 's'} guardada${n === 1 ? '' : 's'} con otra conexión.`),
+      h('button', { class: 'btn block primary', onclick: () => { answer = 'other'; s.close(); } }, 'Son de otra cuenta: guardarlas aparte'),
+      h('p', { class: 'hint' }, `Verás solo lo de ${account.email}. Las otras vuelven al entrar con su cuenta.`),
+      h('button', { class: 'btn block', onclick: () => { answer = 'same'; s.close(); } }, 'Son de esta cuenta'),
+      h('p', { class: 'hint' }, 'Elige esto solo si borrasteis la carpeta «Tienda» de Drive: se volverá a crear con estas obras.'),
+    ], { onClose: () => resolve(answer) });
+  });
+}
+
+// Limpiar lo que se mezcló con versiones anteriores.
+function foreignSheet() {
+  let found = null, err = '';
+  const on = new Set();
+  const row = (w) => toggle(`${w.code || 'Sin código'} · ${st.workTitle(w)}`, on.has(w.id), [st.getType(w.type)?.name, `creada el ${fmtDateTime(w.c)}`].filter(Boolean).join(' · '), (x) => { if (x) on.add(w.id); else on.delete(w.id); s.refresh(); });
+  const s = openSheet('Obras de otra cuenta', () => {
+    if (err) return h('p', { class: 'err' }, err);
+    if (!found) return h('p', { class: 'muted' }, 'Mirando en Drive…');
+    if (!found.other.length && !found.unknown.length) return h('p', {}, 'No hay ninguna: todo lo que ves está en el Drive de esta cuenta.');
+    return [
+      found.other.length ? [
+        h('p', {}, `Las fotos o los archivos de estas obras no están en el Drive de ${st.meta.account?.email || 'esta cuenta'}. Lo normal es que entraran con otra cuenta.`),
+        found.other.map(row)] : h('p', {}, 'Ninguna obra tiene sus fotos o archivos en otra cuenta.'),
+      found.unknown.length ? [h('h3', {}, 'Sin fotos ni archivos'), h('p', { class: 'hint' }, 'De estas no se puede saber de qué cuenta son. Marca las que sobren.'), found.unknown.map(row)] : null,
+      h('button', { class: 'btn block danger', disabled: !on.size, onclick: async () => {
+        const n = on.size;
+        if (!(await confirmSheet(`¿Llevar ${n} obra${n === 1 ? '' : 's'} a la papelera?`, 'Dejan de verse en esta cuenta, en todos los aparatos. Se recuperan en Ajustes › Papelera. No se toca nada de la otra cuenta.', { ok: 'A la papelera', danger: true }))) return;
+        for (const id of on) st.trashWork(id);
+        s.close(); nav.rerender();
+        toast(`${n} obra${n === 1 ? '' : 's'} en la papelera`);
+      } }, icon('trash'), `Llevar ${on.size} a la papelera`),
+      h('p', { class: 'hint' }, 'Antes de quitarlas, comprueba con «Cambiar de cuenta» que las que quieras conservar están en la otra. Si dejas alguna aquí, tendrás que volver a añadir sus fotos.'),
+    ];
+  });
+  g.foreignWorks().then((r) => { found = r; r.other.forEach((w) => on.add(w.id)); }).catch((e) => { err = 'No se ha podido mirar: ' + e.message; }).finally(() => s.refresh());
 }
 
 let asking = false;

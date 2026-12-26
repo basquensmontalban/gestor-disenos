@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el aparato para que abra sin conexión.
 // Al publicar cambios, sube el número de versión para forzar la actualización.
-const VERSION = 'gd-v0.7.0';
+const VERSION = 'gd-v0.7.1';
 const SHELL = [
   './', './index.html', './app.js', './store.js', './db.js', './google.js', './config.js', './ui.js', './device.js', './types.js',
   './media.js', './checks.js', './tiff.js', './files.js', './work.js', './capture.js', './samples.js', './street.js', './numbers.js', './settings.js', './packs.js', './importer.js', './exporter.js', './shop.js', './scans.js', './web.js', './site-pages.js', './papel.png', './zip.js', './backup.js', './merge3.js', './version.js',
