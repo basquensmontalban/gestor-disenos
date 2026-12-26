@@ -13,7 +13,7 @@ const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
 export const looksLikePhoto = (file) => /^(jpe?g|hei[cf]|webp)$/.test(extOf(file.name)) || /^image\/(jpeg|hei[cf]|webp)$/.test(file.type || '');
 
 // Fotos: se reducen, se convierten a JPG y se guardan en el aparato hasta que suben a Drive.
-export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null } = {}) {
+export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null, webSlot = null } = {}) {
   let ok = 0;
   for (const file of files) {
     try {
@@ -21,7 +21,7 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
       const id = st.uid();
       await blobSet('t:' + id, p.thumb);
       await blobSet('p:' + id, p.full);
-      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '' });
+      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '', ...(webSlot ? { webSlot } : {}) });
       ok++;
     } catch (e) {
       console.warn('foto', e);
@@ -34,16 +34,20 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
 }
 
 // Adjuntos: se guardan tal cual, a tamaño completo. Si es un archivo de impresión o un escaneo, se comprueba al subirlo.
-export async function addAttachments(files, { workId, variantId = null } = {}) {
+// role: qué es (si no, se adivina por el nombre). pre: { meas, thumb } ya calculados (el modo escaneos los trae hechos).
+export async function addAttachments(files, { workId, variantId = null, role = null, pre = null } = {}) {
   const type = st.getType(st.getWork(workId)?.type);
   for (const file of files) {
     const id = st.uid();
     const mime = file.type || MIME[extOf(file.name)] || 'application/octet-stream';
-    const rec = { id, kind: 'file', workId, variantId, role: guessRole(file.name, type), orig: file.name, mime, size: file.size };
+    const rec = { id, kind: 'file', workId, variantId, role: role || guessRole(file.name, type), orig: file.name, mime, size: file.size };
     await blobSet('p:' + id, file);
     const wantCheck = cfg().mode === 'always' && !!kindOf(rec, type);
     let thumb = null;
-    if (/^tiff?$/.test(extOf(file.name))) {
+    if (pre) {
+      thumb = pre.thumb || (/^image\/(png|jpeg|webp)/.test(mime) ? await makeThumb(file, { alpha: keepsAlpha(mime, file.name) }) : null);
+      if (wantCheck && pre.meas) rec.meas = pre.meas;
+    } else if (/^tiff?$/.test(extOf(file.name))) {
       // El navegador no sabe abrir TIFF: se lee con el lector propio (también sirve para la miniatura).
       try {
         const r = await measure(file, file.name);

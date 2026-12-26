@@ -7,7 +7,8 @@ import { cfg, putCfg, printSupports } from './checks.js';
 import { exportAsksCsv } from './street.js';
 import { previewPack, editType, PACK_KIND } from './packs.js';
 import { reviewImport, WORKS_KIND } from './importer.js';
-import { exportSheet, catalogSheet, shopSheet, exportInfo } from './exporter.js';
+import { exportSheet, catalogSheet, exportInfo } from './exporter.js';
+import { shopSheet, shopVariants, shopState } from './shop.js';
 import { createBackup, listBackupFolder, readJSONFile, unwrap, wrap, REASONS } from './backup.js';
 import { h, icon, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, pickFile, download, fmtDateTime, nav } from './ui.js';
 
@@ -82,6 +83,7 @@ export function renderSettings(main) {
       toggle('Botón «＋1» en las tarjetas', D.askButton, 'Para apuntar desde la galería que alguien ha preguntado por una obra', (on) => setDevice({ askButton: on })),
       toggle('Pestaña Muestras', D.tabs?.samples !== false, null, (on) => setDeviceIn('tabs', 'samples', on)),
       toggle('Pestaña Números', D.tabs?.nums !== false, null, (on) => setDeviceIn('tabs', 'nums', on)),
+      toggle('Pestaña Web', D.tabs?.web !== false, null, (on) => setDeviceIn('tabs', 'web', on)),
     ),
 
     card('Registro de la calle',
@@ -120,13 +122,18 @@ export function renderSettings(main) {
       h('p', { class: 'hint' }, 'Los paquetes los prepara Claude. Pedidle, por ejemplo, «un paquete de tipo de bisutería para el gestor de diseños».'),
     ),
 
+    card('Tienda online',
+      h('p', { class: 'muted' }, 'Envía los productos a la web con todos sus datos y trae de ella las ventas y las existencias.'),
+      h('button', { class: 'btn small', onclick: shopSheet }, icon('link'), 'Abrir'),
+      (() => { const n = shopVariants().filter((v) => shopState(v) !== 'ok').length; return n ? h('p', { class: 'hint' }, `${n} pendiente${n === 1 ? '' : 's'} de enviar o de completar.`) : null; })(),
+    ),
+
     card('Importar y exportar',
       h('p', { class: 'muted' }, 'Importar: un paquete de tipo o un archivo de fichas preparado por Claude (de listas, notas, fotos de libretas…). Antes de importar se ve todo y se elige qué entra.'),
       h('button', { class: 'btn small', onclick: importAny }, icon('plus'), 'Importar un archivo de Claude'),
       h('p', { class: 'muted', style: 'margin-top:14px' }, 'Exportar:'),
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn small', onclick: catalogSheet }, icon('file'), 'Catálogo'),
-        h('button', { class: 'btn small', onclick: shopSheet }, icon('table'), 'CSV para la tienda'),
         h('button', { class: 'btn small', onclick: exportSheet }, icon('download'), 'Copia completa (ZIP)')),
       h('p', { class: 'hint' }, exportInfo().last ? `Última copia completa: ${fmtDateTime(exportInfo().last)}${exportInfo().by ? ' (' + exportInfo().by + ')' : ''}.` : 'Todavía no se ha hecho ninguna copia completa fuera de Google.'),
     ),
@@ -384,7 +391,7 @@ function trashSheet() {
       ws.length ? h('h3', {}, 'Obras') : null,
       ws.map((w) => row(`${w.code || '—'} · ${st.workTitle(w)}`, 'Eliminada el ' + fmtDateTime(w.trashed), () => st.restoreWork(w.id), () => st.purgeWork(w.id))),
       fs.length ? h('h3', {}, 'Fotos y archivos') : null,
-      fs.map((f) => row(f.dname || f.orig || 'archivo', `${st.getWork(f.workId)?.code || 'sin obra'} · eliminado el ${fmtDateTime(f.trashed)}`, () => st.restoreFile(f.id), () => st.purgeFile(f.id))),
+      fs.map((f) => row(f.dname || f.orig || 'archivo', `${st.getWork(f.workId)?.code || (f.webSlot ? 'web' : 'sin obra')} · eliminado el ${fmtDateTime(f.trashed)}`, () => st.restoreFile(f.id), () => st.purgeFile(f.id))),
       h('button', { class: 'btn block danger', onclick: async () => {
         if (!(await confirmSheet('¿Vaciar la papelera?', 'Todo lo que hay en ella desaparece de la app y pasa a la papelera de Drive.', { ok: 'Vaciar', danger: true }))) return;
         ws.forEach((w) => st.purgeWork(w.id));

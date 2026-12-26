@@ -8,12 +8,14 @@ import { openWork, currentWorkId } from './work.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
 import { renderSettings, welcome, whoCheck } from './settings.js';
 import { renderNumbers } from './numbers.js';
+import { renderWeb, refreshSite, siteOpen } from './web.js';
 import { renderSamples } from './samples.js';
 import { plusOne, askFromShortcut } from './street.js';
 import { exportDue, exportSheet, snoozeExport } from './exporter.js';
+import { scanCount, initScans, resumeScans, startScans, pickScans, isScanImage } from './scans.js';
 import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav } from './ui.js';
 
-const TABS = { works: 'Diseños', samples: 'Muestras', nums: 'Números', set: 'Ajustes' };
+const TABS = { works: 'Diseños', samples: 'Muestras', nums: 'Números', web: 'Web', set: 'Ajustes' };
 const tabOn = (t) => t === 'works' || t === 'set' || D.tabs?.[t] !== false;
 let tab = 'works';
 let query = '';
@@ -169,7 +171,9 @@ function renderWorks(main) {
       results.replaceChildren(h('div', { class: 'empty' }, icon('palette'),
         h('p', {}, h('b', {}, 'Todavía no hay ninguna obra.')),
         h('p', {}, 'Toca ＋ para crear la primera, o la cámara para guardar una foto en «Por ordenar» y completarla otro día.'),
-        h('button', { class: 'btn primary', onclick: () => quickAdd() }, icon('plus'), 'Nueva obra')));
+        h('div', { class: 'btn-row', style: 'justify-content:center' },
+          h('button', { class: 'btn primary', onclick: () => quickAdd() }, icon('plus'), 'Nueva obra'),
+          h('button', { class: 'btn', onclick: () => pickScans() }, icon('images'), 'Varias escaneadas'))));
       return;
     }
     if (!list.length) {
@@ -188,6 +192,7 @@ function renderWorks(main) {
       h('div', { class: 'search' }, icon('search'), q),
       h('button', { class: 'icon-btn' + (nf ? ' on' : ''), 'aria-label': 'Filtros y orden', title: 'Filtros y orden', onclick: filterSheet }, icon('filter'), nf ? h('span', { class: 'dot' }) : null)),
     h('div', { class: 'chips' }, typeChip('', 'Todos'), st.types().map((t) => typeChip(t.id, `${t.icon || ''} ${t.short || t.name}`.trim()))),
+    scanCount() ? h('button', { class: 'strip', onclick: resumeScans }, icon('images'), 'Escaneos por pasar a ficha', h('small', {}, scanCount() === 1 ? '1 imagen · Seguir' : `${scanCount()} imágenes · Seguir`)) : null,
     inboxN ? h('button', { class: 'strip', onclick: openInbox }, icon('inbox'), 'Por ordenar', h('small', {}, inboxN === 1 ? '1 captura' : `${inboxN} capturas`)) : null,
     reviewN || onlyReview ? h('button', { class: 'strip warn', onclick: () => { onlyReview = !onlyReview; rerender(); } }, icon('flag'),
       onlyReview ? 'Viendo solo lo marcado «revisar»' : 'Revisar', h('small', {}, onlyReview ? 'Ver todo' : String(reviewN))) : null,
@@ -208,6 +213,7 @@ function render() {
   if (tab === 'works') renderWorks(main);
   else if (tab === 'samples') renderSamples(main);
   else if (tab === 'nums') renderNumbers(main);
+  else if (tab === 'web') renderWeb(main);
   else renderSettings(main);
 }
 function rerender() {
@@ -218,6 +224,7 @@ function rerender() {
   const typing = $('#main').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName);
   if (typing) { if (tab === 'works' && refill) refill(); }
   else render();
+  refreshSite();
   sheets.filter((s) => s.live).forEach((s) => s.refresh());
 }
 function setTab(t) {
@@ -264,7 +271,7 @@ let lastTouch = Date.now();
 function maybeSilentLogin({ whileOpen = false } = {}) {
   if (!g.configured() || g.token() || !g.everConnected() || !navigator.onLine) return false;
   if (localStorage.getItem('auto_reconnect') === '0') return false;
-  if (sheets.some((s) => !s.side)) return false;
+  if (siteOpen() || sheets.some((s) => !s.side)) return false;
   if (Date.now() - (+localStorage.getItem('last_silent') || 0) < 10 * 60000) return false;
   if (whileOpen) {
     if (Date.now() - lastTouch < 45e3 || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) return false;
@@ -306,6 +313,7 @@ async function start() {
   const res = g.handleRedirect();
   await st.load();
   await loadDevice();
+  initScans();
   const back = sessionStorage.getItem('return_tab');
   const backWork = sessionStorage.getItem('return_work');
   sessionStorage.removeItem('return_tab');
@@ -314,7 +322,7 @@ async function start() {
   if (res?.ok) localStorage.removeItem('silent_failed');
   else if (res?.error && /required/.test(res.error)) localStorage.setItem('silent_failed', String(Date.now()));
 
-  const names = { works: ['grid', 'Diseños'], samples: ['shirt', 'Muestras'], nums: ['table', 'Números'], set: ['gear', 'Ajustes'] };
+  const names = { works: ['grid', 'Diseños'], samples: ['shirt', 'Muestras'], nums: ['table', 'Números'], web: ['image', 'Web'], set: ['gear', 'Ajustes'] };
   document.querySelectorAll('.tab').forEach((b) => { b.append(icon(names[b.dataset.tab][0]), names[b.dataset.tab][1]); b.onclick = () => setTab(b.dataset.tab); });
   $('#fabAdd').append(icon('plus'));
   $('#fabAdd').onclick = () => quickAdd();
@@ -364,7 +372,7 @@ async function start() {
     if (Date.now() - lastAuto >= 60e3) { lastAuto = Date.now(); g.syncNow(); }
   }, 5000);
 
-  // En el ordenador: soltar fotos sobre la galería abre el alta rápida con ellas.
+  // En el ordenador: soltar una foto sobre la galería abre el alta rápida; varias (o escaneos TIFF), el modo ficha a ficha.
   const main = $('#main');
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   main.addEventListener('dragover', (e) => { if (tab === 'works' && hasFiles(e)) { e.preventDefault(); main.classList.add('drop-on'); } });
@@ -374,9 +382,12 @@ async function start() {
     e.preventDefault();
     main.classList.remove('drop-on');
     const files = [...e.dataTransfer.files];
-    const photos = files.filter((f) => looksLikePhoto(f) || /^image\/png$/.test(f.type));
-    if (photos.length) quickAdd({ files: photos });
-    if (photos.length < files.length) toast('Los archivos que no son fotos (SVG, PDF, STL…) se arrastran sobre la ficha de su obra.', { ms: 6000 });
+    const imgs = files.filter(isScanImage);
+    // Varias imágenes (o algún TIFF): ficha a ficha. Una sola foto: el alta rápida de siempre.
+    if (imgs.length > 1 || imgs.some((f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff')) startScans(imgs);
+    else if (imgs.length) quickAdd({ files: imgs });
+    else { const photos = files.filter(looksLikePhoto); if (photos.length) quickAdd({ files: photos }); }
+    if (files.some((f) => !isScanImage(f) && !looksLikePhoto(f))) toast('Los archivos que no son imágenes (SVG, PDF, STL…) se arrastran sobre la ficha de su obra.', { ms: 6000 });
   });
 }
 

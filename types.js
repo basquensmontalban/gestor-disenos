@@ -19,6 +19,22 @@ export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final
 export const DEFAULT_CHANNELS = ['LaTostadora', 'Tienda propia', 'Etsy', 'Feria', 'Vinted', 'Wallapop', 'Venta directa'];
 export const DEFAULT_TAGS = ['encargo', 'prueba', 'fallo', 'inspiracion'];
 
+// Secciones del menú de la web. El «id» viaja a la tienda como etiqueta (sec-…): no lo cambiéis una vez abierta.
+export const SHOP_SECTIONS = [
+  { id: 'ilustracion-ropa', group: 'Ilustración', name: 'Ropa' },
+  { id: 'ilustracion-complementos', group: 'Ilustración', name: 'Complementos' },
+  { id: 'ilustracion-tazas', group: 'Ilustración', name: 'Tazas ilustradas' },
+  { id: 'ilustracion-papel', group: 'Ilustración', name: 'Láminas y postales' },
+  { id: 'ceramica-llevar', group: 'Cerámica', name: 'Para llevar' },
+  { id: 'ceramica-casa', group: 'Cerámica', name: 'Casa' },
+  { id: 'ceramica-mesa', group: 'Cerámica', name: 'Mesa y té' },
+  { id: 'ceramica-navidad', group: 'Cerámica', name: 'Navidad' },
+  { id: 'libro', group: 'Libro', name: 'Libro de fachadas' },
+  { id: 'regalos-packs', group: 'Regalos y packs', name: 'Packs y cajas sorpresa' },
+  { id: 'regalos-club', group: 'Regalos y packs', name: 'El Club' },
+  { id: 'otras', group: 'Otras', name: 'Otras piezas hechas a mano' },
+];
+
 const HAND_SUPPORTS = [
   { code: 'ORI', name: 'Pieza única', method: 'unica', original: true, qty: 1 },
   { code: 'SER', name: 'Serie hecha a mano', method: 'serie', original: true },

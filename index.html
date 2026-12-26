@@ -398,6 +398,21 @@
       .backdrop:not(.side) .sheet { border-radius: 20px; max-height: 88dvh; }
     }
     @media (max-width: 999px) { .only-wide { display: none !important; } }
+
+    /* Fichas de escaneos (ficha a ficha) */
+    .scan-pv { background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 16px 16px; border-radius: var(--r); overflow: hidden; display: grid; place-items: center; min-height: 160px; }
+    .scan-pv img { display: block; max-width: 100%; max-height: 30dvh; object-fit: contain; }
+    .scan-wait { color: var(--muted); padding: 40px 10px; display: grid; justify-items: center; gap: 6px; }
+    .scan-info { font-size: 13px; margin: 6px 0 4px; word-break: break-all; }
+    .scan-more { margin-top: 6px; }
+    .scan-alt { margin-top: 10px; flex-wrap: wrap; }
+    @media (min-width: 900px) {
+      .backdrop:not(.side) .sheet.wide { max-width: 1080px; height: 88dvh; }
+      .scan-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+      .scan-left { position: sticky; top: 0; }
+      .scan-pv { min-height: 50dvh; }
+      .scan-pv img { max-height: 70dvh; }
+    }
   </style>
 </head>
 <body>
@@ -415,6 +430,7 @@
     <button class="tab" data-tab="works"></button>
     <button class="tab" data-tab="samples"></button>
     <button class="tab" data-tab="nums"></button>
+    <button class="tab" data-tab="web"></button>
     <button class="tab" data-tab="set"></button>
   </nav>
 

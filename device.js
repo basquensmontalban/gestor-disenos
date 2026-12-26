@@ -16,9 +16,10 @@ export const DEFAULTS = {
   lastOrigin: 'Digital',
   open: { general: true, tipo: false, variantes: true, fotos: true, archivos: false, calle: true, textos: false, notas: false },
   showProgress: true,         // indicador «7/15 campos»
-  tabs: { samples: true, nums: true },   // pestañas que se ven (Diseños y Ajustes siempre)
+  tabs: { samples: true, nums: true, web: true },   // pestañas que se ven (Diseños y Ajustes siempre)
   askButton: true,            // botón «＋1» de la calle en las tarjetas de la galería
   exportSnooze: 0,            // hasta cuándo no recordar la copia completa fuera de Google
+  scanKeep: true,             // fichas de escaneos: guardar también el original a tamaño completo
 };
 
 export let D = null;

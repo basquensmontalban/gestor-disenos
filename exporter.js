@@ -1,5 +1,5 @@
-// Exportaciones: copia completa fuera de Google (ZIP), catálogo legible (Google Docs o para imprimir)
-// y CSV para la tienda propia (formato de importación de productos de Shopify).
+// Exportaciones: copia completa fuera de Google (ZIP) y catálogo legible (Google Docs o para imprimir).
+// Lo de la tienda online está en shop.js.
 import * as st from './store.js';
 import * as g from './google.js';
 import { D, setDevice } from './device.js';
@@ -52,6 +52,7 @@ function filesFor({ printFiles }) {
     for (const f of all) out.push({ f, path: `${folderOf(w)}/${safe(f.dname || f.orig || f.id)}` });
   }
   for (const e of st.inbox()) for (const f of st.inboxPhotos(e.id)) out.push({ f, path: `Diseños/_Por ordenar/${safe(f.dname || f.orig || f.id)}` });
+  for (const f of st.webPhotos()) out.push({ f, path: `Web/${safe(f.dname || f.webSlot + '.jpg')}` });
   return out;
 }
 
@@ -129,6 +130,7 @@ export function exportSheet() {
         'datos/muestras.csv     Las muestras.',
         'datos/registro-calle.csv  Las preguntas de la calle.',
         'datos/tipos/           Los tipos importados o cambiados, como paquetes.',
+        'Web/                   Las fotos de la web. Sus textos están en gestor.json.',
         'Diseños/               Fotos (y, si se eligió, archivos de impresión), en una carpeta por obra.',
         '',
         printFiles ? 'Incluye los archivos de impresión y adjuntos.' : 'No incluye los archivos de impresión ni los adjuntos (siguen en Google Drive).',
@@ -234,59 +236,6 @@ export function catalogSheet() {
         download(`catalogo-${st.ymd()}.html`, html, 'text/html;charset=utf-8');
         toast('Ábrelo en el navegador para verlo o imprimirlo (también como PDF).', { ms: 7000 });
       } }, icon('download'), 'Descargar para imprimir'),
-    ];
-  });
-}
-
-// ── CSV para la tienda propia (Shopify) ────────────────────
-// Solo originales y piezas con existencias propias: los productos de Printful o LaTostadora se crean en sus webs.
-// Nunca lleva costes ni márgenes. Los productos entran como borrador para revisarlos en Shopify.
-export const SHOP_HEAD = ['Title', 'URL handle', 'Description', 'Vendor', 'Product category', 'Type', 'Tags', 'Published on online store', 'Status', 'SKU', 'Option1 name', 'Option1 value', 'Price', 'Charge tax', 'Inventory tracker', 'Inventory quantity', 'Weight value (grams)', 'Weight unit for display', 'Requires shipping', 'Fulfillment service', 'Product image URL', 'Image alt text', 'Gift card'];
-export function shopRows({ onlySell = true, onDemand = false } = {}) {
-  const rows = [];
-  for (const w of st.works()) {
-    if (onlySell && w.sell !== 'si') continue;
-    if (w.dest && w.dest !== '') continue;            // vendida, regalada, nuestra o descartada: no se pone a la venta
-    const type = st.getType(w.type);
-    for (const v of st.variantsOf(w.id)) {
-      if (v.onDemand && !onDemand) continue;
-      if (['Retirada', 'Pausada'].includes(v.state)) continue;
-      if (v.price === null || v.price === undefined || v.price === '') continue;
-      const gross = st.S.settings.priceWithVat ? +v.price : +v.price * (1 + (+v.vat || 0) / 100);
-      const one = st.variantsOf(w.id).length === 1;
-      const title = one || v.support === 'ORI' ? st.workTitle(w) : `${st.workTitle(w)} · ${v.supportName}${v.label ? ' ' + v.label : ''}`;
-      const grams = +v.fields?.peso > 0 ? Math.round(+v.fields.peso) : null;
-      const desc = [w.descEs, v.label && !one ? v.label : '', v.material ? 'Material: ' + v.material : '', v.finish ? 'Acabado: ' + v.finish : '', v.fields?.medidas ? 'Medidas: ' + v.fields.medidas : ''].filter(Boolean).join('\n\n');
-      rows.push({
-        Title: title, 'URL handle': g.slug(`${v.code} ${title}`), Description: paras(desc), Vendor: st.S.settings.brand || '', 'Product category': '', Type: type?.name || '',
-        Tags: [...(w.themes || []), ...(w.styles || []), w.collection].filter(Boolean).join(', '), 'Published on online store': 'FALSE', Status: 'draft',
-        SKU: v.code, 'Option1 name': 'Title', 'Option1 value': 'Default Title', Price: gross.toFixed(2), 'Charge tax': 'TRUE',
-        'Inventory tracker': v.onDemand ? '' : 'shopify', 'Inventory quantity': v.onDemand ? '' : String(+v.qty || 0),
-        'Weight value (grams)': grams ? String(grams) : '', 'Weight unit for display': grams ? 'g' : '', 'Requires shipping': 'TRUE', 'Fulfillment service': 'manual',
-        'Product image URL': '', 'Image alt text': st.workTitle(w), 'Gift card': 'FALSE',
-      });
-    }
-  }
-  return rows;
-}
-export function shopCsv(opts) {
-  const c = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  return [SHOP_HEAD.map(c).join(','), ...shopRows(opts).map((r) => SHOP_HEAD.map((k) => c(r[k])).join(','))].join('\r\n');
-}
-export function shopSheet() {
-  const o = { onlySell: true, onDemand: false };
-  const brand = inp({ value: st.S.settings.brand || '', placeholder: 'El nombre de la marca' });
-  brand.addEventListener('change', () => st.putSettings({ brand: brand.value.trim() }));
-  const s = openSheet('CSV para la tienda', () => {
-    const n = shopRows(o).length;
-    return [
-      h('p', { class: 'muted' }, 'Para crear de golpe en Shopify los originales y las piezas hechas a mano (Productos › Importar). Los productos de Printful y de LaTostadora no se crean así: se crean desde sus propias webs.'),
-      field('Marca (aparece como «Vendor»)', brand),
-      toggle('Solo las obras que queremos vender', o.onlySell, null, (on) => { o.onlySell = on; s.refresh(); }),
-      toggle('Incluir también lo bajo demanda', o.onDemand, 'Normalmente no: lo crea la integración del proveedor', (on) => { o.onDemand = on; s.refresh(); }),
-      h('p', { class: 'muted' }, `${n} producto${n === 1 ? '' : 's'}. Entran como borrador, con el precio con IVA y la descripción en castellano. Sin costes ni márgenes. Sin fotos: se añaden en Shopify.`),
-      h('p', { class: 'hint' }, 'Se quedan fuera las obras con destino (vendida, regalada…), las variantes pausadas o retiradas y las que no tienen precio.'),
-      h('button', { class: 'btn block primary', disabled: !n, onclick: () => { download(`tienda-shopify-${st.ymd()}.csv`, shopCsv(o), 'text/csv;charset=utf-8'); s.close(); } }, icon('download'), 'Descargar el CSV'),
     ];
   });
 }

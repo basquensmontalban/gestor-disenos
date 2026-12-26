@@ -7,6 +7,7 @@ import { METHODS, SCAL_LEVELS, VARIANT_STATES, DESTS, SELL } from './types.js';
 import { fmtSize } from './media.js';
 import { addPhotos, addAttachments, looksLikePhoto, thumbImg, openPhoto, openFile, checkBadge } from './files.js';
 import { streetSection } from './street.js';
+import { shopBlock } from './shop.js';
 import { sampleRow, newSample, openSample } from './samples.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, suggestInput, tagsInput, fmtDateTime, nav, setKids } from './ui.js';
 
@@ -15,7 +16,7 @@ const YNU = [['si', 'Sí'], ['no', 'No'], ['unknown', 'Sin comprobar']];
 const DATE_RE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
 // Control para un campo de un paquete de tipo.
-function fieldCtl(def, value, onChange, scope, typeId) {
+export function fieldCtl(def, value, onChange, scope, typeId) {
   switch (def.kind) {
     case 'long': {
       const t = h('textarea', { class: 'inp' }, value ?? '');
@@ -378,6 +379,7 @@ export function openVariant(vid, onClose) {
       field('Método de producción', select(Object.entries(METHODS).map(([k, m]) => [k, m.name]), v.method, { onchange: (e) => upd({ method: e.target.value, scal: null }, true) })),
       field('Escalabilidad', select([['', `Automática: ${METHODS[v.method]?.scal || '—'}`], ...SCAL_LEVELS.map((x) => [x, x])], v.scal || '', { onchange: (e) => upd({ scal: e.target.value || null }) })),
       st.shownFields(type?.variantFields, v.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, v.fields?.[def.id], (x) => upd({ fields: { [def.id]: x } }, !!(def.warnIfSelling || def.warnIfPublishing)), 'vf', type.id))),
+      shopBlock(vid, () => s.refresh()),
       field('Enlace', text('url', { type: 'url', placeholder: 'Dirección de la publicación, si la hay' })),
       h('fieldset', {}, h('legend', {}, 'Ficha lista'),
         [['fotos', 'Fotos'], ['ficha', 'Ficha técnica'], ['gpsr', 'Datos GPSR']].map(([k, t]) => toggle(t, !!v.ready?.[k], null, (on) => upd({ ready: { ...(st.getVariant(vid).ready || {}), [k]: on } })))),

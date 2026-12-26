@@ -85,6 +85,7 @@ export function toast(msg, { action, onAction, ms = 3800 } = {}) {
   while (box.children.length >= 2) box.firstElementChild.remove();
   box.append(t);
   setTimeout(() => t.remove(), ms);
+  return t;
 }
 
 export const fmtDateTime = (ts) => new Date(ts).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -127,7 +128,7 @@ export const pickFile = async (accept) => (await pickFiles(accept))[0] || null;
 // ── Hojas inferiores (con botón «atrás» de Android) ────────
 export const sheets = [];
 let ignorePop = 0;
-export function openSheet(title, render, { live = false, side = false, onClose = null } = {}) {
+export function openSheet(title, render, { live = false, side = false, onClose = null, cls = '' } = {}) {
   const body = h('div', { class: 'sheet-body' });
   const titleEl = h('h2', {}, title);
   const s = {
@@ -149,12 +150,12 @@ export function openSheet(title, render, { live = false, side = false, onClose =
       setTimeout(() => back.remove(), 230);
       if (!fromPop) {
         setTimeout(() => {
-          if (!sheets.length && history.state?.sheet) { ignorePop++; history.back(); }
+          if (!sheets.length && history.state?.sheet && !ignorePop) { ignorePop++; history.back(); }
         }, 0);
       }
     },
   };
-  const panel = h('div', { class: 'sheet', role: 'dialog' },
+  const panel = h('div', { class: 'sheet' + (cls ? ' ' + cls : ''), role: 'dialog' },
     h('div', { class: 'sheet-head' }, titleEl, h('button', { class: 'icon-btn', 'aria-label': 'Cerrar', onclick: () => s.close() }, icon('x'))),
     body);
   s.head = panel.firstElementChild;

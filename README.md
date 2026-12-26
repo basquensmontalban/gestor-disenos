@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.4.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación).
+Versión 0.7.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la pestaña Web, la conexión con la tienda online y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 33 archivos.
+8. Espera a que termine la barra de subida. Deben aparecer 38 archivos.
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -91,12 +91,34 @@ La app solo puede ver los archivos que crea ella misma en Drive. No ve el resto 
 - **Botón ＋**: obra nueva. Foto, nombre y tipo; con eso ya tiene código (`D001`, `C003`…).
 - **Botón de la cámara**: foto directa a **«Por ordenar»**, sin elegir nada. Para el taller, con las manos sucias.
 - **Con solo la foto ya vale**: si no pones nombre o tipo, se guarda en «Por ordenar» y la completas otro día.
-- **Alta en serie**: en ＋, elige varias fotos, marca el tipo y activa **Una obra por foto**. Crea una obra por foto, marcadas «revisar» para ponerles nombre.
+- **Alta en serie**: en ＋, elige varias fotos, marca el tipo y activa **Una obra por foto**. Crea una obra por foto, marcadas «revisar» para ponerles nombre. Si prefieres rellenarlas una a una, toca **O rellenar una ficha por foto, de una en una** (ver «Fichas de escaneos»).
 - **Por ordenar**: cada captura se convierte en obra, se añade a una obra que ya existe o se borra.
 - **Revisar**: toca la franja «Revisar» para ver solo lo que tiene esa marca.
 - **Buscador**: entiende sin tildes y con erratas. Busca en nombre, código, temática, notas y variantes.
 - **Filtros y orden** (botón del embudo): lo mío, autor, estado, destino, ¿vender?, temática, colección y etiqueta. En el ordenador, también la vista de tabla.
 - **En el ordenador**: la ficha se abre a la derecha y la galería sigue a la vista. Se pueden arrastrar fotos a la galería y archivos a la ficha.
+
+### Fichas de escaneos (ficha a ficha)
+
+Para pasar a la app un montón de ilustraciones escaneadas, una ficha por imagen, sin salir de la misma ventana.
+
+- **Cómo se abre**:
+  - En el ordenador, arrastra **varias imágenes** (TIFF, PNG o JPG) sobre la galería. Si arrastras una sola foto, sale el alta rápida de siempre; un TIFF solo también abre este modo.
+  - En cualquier aparato: botón **＋ › Varias escaneadas: ficha a ficha**, y elige las imágenes.
+- **Cada imagen sale grande** con su tamaño en píxeles y su resolución (ppp). Al lado, la ficha: nombre, tipo, origen, autoría, estado, temáticas y ¿vender?. En **Más datos**: la fecha, una descripción interna y los campos del tipo (papel, medio, tamaño…).
+- **El nombre** se propone a partir del nombre del archivo (`zorro_lector.tif` → «Zorro lector»). Los nombres de escáner o de cámara (`scan0002`, `IMG_2034`) no se usan. Sin nombre también se guarda: queda en «Revisar».
+- **Guardar y siguiente** (o **Intro** en el nombre, o **Ctrl + Intro** desde cualquier campo, en el ordenador). La obra queda creada con su código y sale la imagen siguiente.
+- **Lo que se repite se queda puesto** para la siguiente: tipo, origen, autoría, estado, ¿vender?, fecha y los campos del tipo. El nombre, las temáticas y la descripción empiezan vacíos en cada ficha (las temáticas de la anterior salen las primeras en las sugerencias).
+- **Qué se guarda de cada imagen**: una foto reducida (para la galería, el catálogo…) y, si no lo quitas en Más datos, **el archivo original a tamaño completo** como archivo «escaneo», con su comprobación de resolución. Si un TIFF no se puede enseñar, se guarda solo el original y la ficha se queda sin foto.
+- **Otros botones**:
+  - **Saltar**: la deja para el final.
+  - **Va con D012**: añade la imagen a la obra que acabas de guardar (otra versión, un detalle, la página de atrás…).
+  - **A otra obra…**: la añade a una obra que ya existe, con buscador.
+  - **Papelera**: la quita de la lista sin guardarla. El archivo original sigue donde lo tenías.
+  - **Crear las N que quedan sin rellenar**: una obra por imagen con lo que está puesto, marcadas «Revisar» para completarlas otro día.
+- **Se puede cerrar cuando quieras**: las imágenes que quedan esperan en el aparato (también si cierras la app) y Diseños enseña la franja **Escaneos por pasar a ficha** para seguir. Quedan solo en el aparato donde las soltaste hasta que tienen ficha.
+- **Se pueden soltar más imágenes** encima de la ventana mientras está abierta: se añaden al final.
+- **Escaneos muy grandes**: cada original se guarda en el aparato hasta que sube a Drive, igual que cualquier archivo. Con muchos TIFF enormes, mejor hacerlo en el ordenador.
 
 ### La ficha de una obra
 
@@ -197,16 +219,36 @@ Si le pasáis a Claude fotos o una lista de obras, os puede preparar un archivo 
 - **Crear en Google Docs**: lo deja como documento de Google en Drive › Tienda › Catálogos, listo para retocar, compartir o pasar a PDF.
 - **Descargar para imprimir**: un archivo que se abre en el navegador. Desde ahí, Imprimir › Guardar como PDF.
 
-### CSV para la tienda (Shopify)
+### Web
 
-**Ajustes › Importar y exportar › CSV para la tienda**. Prepara un archivo para importar los productos en Shopify (Productos › Importar).
+La pestaña **Web** es vuestra web dentro del gestor, con los productos reales. Es privada: hace falta entrar con vuestra cuenta de Google y no la ve nadie de fuera.
 
-- Un producto por variante con precio, con el código de la variante como SKU.
-- Los productos entran como **borrador** y sin publicar: los repasáis allí antes de que se vean.
-- El precio va **con IVA**. El coste no sale nunca.
-- No entran: las obras ya vendidas o regaladas, las variantes en pausa o retiradas, ni las que no tienen precio.
-- Las fotos no van en el CSV (Shopify solo acepta enlaces públicos). Se suben en Shopify o llegan solas desde Printful/Printify.
-- El nombre de la marca (columna *Vendor*) se escribe una vez y se recuerda.
+- **Abrir la web**: se navega como una web normal. Con **Editar** encendido, tocad un texto o una foto para cambiarlos. Lo que está entre corchetes sale resaltado.
+- **Català**: enseña la versión catalana. Lo que no tenga traducción se ve en castellano.
+- **Lista**: todos los textos y fotos de la página, con lo pendiente primero.
+- **Fotos**: del aparato, hechas al momento o copiadas de una de vuestras obras.
+- **Productos**: salen solos los que tienen **Vender en la web**, en la sección elegida.
+- De cada texto se guardan las cinco versiones anteriores. Las fotos quitadas van a la papelera.
+
+Los textos se guardan con el resto de los datos (`gestor.json`) y las fotos en Drive › Tienda › Web. Entran en las copias de seguridad y en la copia completa (ZIP). Recuperar una copia anterior a la versión 0.6.0 no borra la web.
+
+### Tienda online
+
+**Ajustes › Tienda online**. El gestor y la web comparten los productos: aquí se escriben los datos y de la tienda se leen las ventas, las existencias y lo publicado.
+
+**Preparar un producto**: en la ficha de la variante, marcad **Vender en la web** y elegid la sección. Se ve lo que falta y una vista previa. Una variante es un producto.
+
+**De aquí a la tienda**
+- **Preparar** descarga un ZIP con los archivos para Shopify, las fotos con su nombre, `catalogo.json` (los mismos datos en formato propio) y `LEEME.txt` con los pasos.
+- Los productos nuevos entran como borrador. Los cambios no tocan las existencias ni lo publicado.
+- Nunca salen costes, márgenes, notas ni autores.
+- Los productos bajo demanda se crean antes en Printful. Después se enlazan (abajo) y desde aquí solo se envían textos y sección.
+- Cuando lo hayáis importado, pulsad **Sí, ya está subido**: así se sabe qué está al día y qué ha cambiado.
+- Las fotos hay que arrastrarlas en Shopify: no se pueden meter en el CSV.
+
+**De la tienda aquí**
+- **Traer datos de la tienda** lee las exportaciones CSV de Shopify de *Productos* (existencias, publicado, precio) y de *Pedidos* (unidades vendidas).
+- Si un precio o unas existencias no coinciden, elegís cuál vale. Repetir un archivo de pedidos no cuenta las ventas dos veces.
 
 ### Copia completa (ZIP)
 
@@ -242,6 +284,7 @@ Tienda/
 │   │   └── D001_zorro_vector_v01.svg
 │   ├── Cerámica/ …
 │   └── _Por ordenar/                (capturas sin clasificar)
+├── Web/                             (fotos de la web)
 ├── Catálogos/                       (documentos de Google creados desde la app)
 ├── Paquetes de tipos/               (copia de cada paquete importado)
 └── Copias de seguridad/
@@ -281,7 +324,7 @@ Llegará en las fases siguientes:
 
 **Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva excepto `config.js`** (así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
 
-Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.4.1`).
+Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.7.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › La app › **Buscar actualización**.
 Usad todos los aparatos con la misma versión: uno con una versión antigua no sube nada hasta actualizarse.
 

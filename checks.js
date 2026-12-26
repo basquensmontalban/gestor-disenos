@@ -125,12 +125,13 @@ function sample(src, w, h, max = 1000) {
 }
 
 // Devuelve las medidas del archivo y, si se ha podido leer la imagen, un lienzo reducido para hacer la miniatura.
-export async function measure(blob, name) {
+// maxSide: tamaño de la versión reducida que se devuelve en «canvas» (solo TIFF).
+export async function measure(blob, name, { maxSide = 1000 } = {}) {
   const ext = String(name || '').split('.').pop().toLowerCase();
   const m = { at: Date.now(), fmt: ext === 'tif' ? 'tiff' : ext === 'jpg' ? 'jpeg' : ext, w: 0, h: 0, ppp: null, profile: '', alphaCh: false, px: false };
   let canvas = null;
   if (m.fmt === 'tiff') {
-    const t = await readTiff(blob, { maxSide: 1000 });
+    const t = await readTiff(blob, { maxSide });
     Object.assign(m, { w: t.w, h: t.h, ppp: t.ppp, profile: t.icc ? profileLabel(t.iccBytes ? iccName(t.iccBytes) : '') : '', alphaCh: t.alphaCh });
     if (t.image) {
       Object.assign(m, alphaStats(t.image.data), { px: true });

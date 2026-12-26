@@ -6,7 +6,7 @@ import { BUILTIN_TYPES, METHODS, DEFAULT_CHANNELS, DEFAULT_TAGS } from './types.
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
 export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'notes'];
 
@@ -45,7 +45,7 @@ const DEFAULT_SETTINGS = {
 function emptyState() {
   return {
     v: SCHEMA,
-    works: {}, variants: {}, files: {}, inbox: {}, people: {}, types: {}, log: {}, samples: {}, asks: {},
+    works: {}, variants: {}, files: {}, inbox: {}, people: {}, types: {}, log: {}, samples: {}, asks: {}, web: {},
     counters: {},
     settings: { ...DEFAULT_SETTINGS },
     backupInfo: { last: 0, by: '', u: 0 },
@@ -122,6 +122,11 @@ export function commit({ local = true } = {}) {
 export function replaceAll(data) {
   const t = now();
   const fresh = { ...emptyState(), ...clone(data) };
+  // Una copia anterior a la pestaña Web no sabe nada de ella: se conserva lo que haya ahora.
+  if (!data.web) {
+    fresh.web = clone(S.web || {});
+    for (const f of Object.values(S.files || {})) if (f.webSlot && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
+  }
   for (const k of COLLECTIONS) {
     fresh[k] = fresh[k] || {};
     for (const id of Object.keys(S[k] || {})) if (!fresh[k][id]) fresh[k][id] = { id, del: true };
@@ -292,9 +297,9 @@ export function createWork(data = {}) {
     id: uid(), c: t, u: t, by: actor, eb: actor,
     name: String(data.name || '').trim(), type: type?.id || null, code: null,
     authors: data.authors || (actor ? [actor] : []), owners: data.owners || [],
-    state: type?.workStates?.[0] || 'Idea', dest: '', sell: '',
-    date: data.date || ymd(), themes: [], styles: [], collection: '', tags: [],
-    review: data.review || null, descInt: '', descEs: '', descCa: '', next: '', notes: data.notes || '',
+    state: (data.state && type?.workStates?.includes(data.state) ? data.state : type?.workStates?.[0]) || 'Idea', dest: '', sell: data.sell || '',
+    date: data.date || ymd(), themes: [...(data.themes || [])], styles: [], collection: '', tags: [],
+    review: data.review || null, descInt: data.descInt || '', descEs: '', descCa: '', next: '', notes: data.notes || '',
     cover: null, rights: null, fields: { ...(data.fields || {}) }, origin: data.origin || null,
   };
   if (type) w.code = nextCode(letterFor(type.id, w.fields));
@@ -376,6 +381,9 @@ export function purgeWork(id) {
   commit();
 }
 
+// Una copia es otro producto: hereda la sección, pero no el enlace ni las ventas del original.
+const copyShop = (x) => (x ? { on: !!x.on, sec: x.sec || '', limited: !!x.limited } : undefined);
+
 export function duplicateWork(id) {
   const src = getWork(id);
   if (!src) return null;
@@ -383,7 +391,7 @@ export function duplicateWork(id) {
   Object.assign(w, { themes: [...(src.themes || [])], styles: [...(src.styles || [])], collection: src.collection || '', tags: [...(src.tags || [])], descInt: src.descInt || '' });
   for (const v of variantsOf(id)) {
     const { id: _i, code: _c, u: _u, workId: _w, ...rest } = clone(v);
-    const nv = { ...rest, id: uid(), workId: w.id, u: now(), state: 'Borrador', url: '' };
+    const nv = { ...rest, id: uid(), workId: w.id, u: now(), state: 'Borrador', url: '', shop: copyShop(rest.shop) };
     S.variants[nv.id] = nv;
   }
   recodeVariants(w, now());
@@ -483,6 +491,24 @@ export function updateVariant(id, patch) {
   return v;
 }
 
+// Datos de la tienda online de una variante (ver shop.js). No van al historial: son de enlace entre programas.
+export function updateShop(id, patch) {
+  const v = getVariant(id);
+  if (!v) return null;
+  const next = { ...(v.shop || {}), ...patch };
+  if (eq(v.shop || {}, next)) return v;
+  v.shop = next;
+  v.u = now();
+  commit();
+  return v;
+}
+// Si ya no queda ninguna unidad de nada, la obra pasa a destino «vendida».
+export function markSoldOut(workId) {
+  const w = getWork(workId);
+  const counted = variantsOf(workId).filter((x) => !x.onDemand && x.qty !== null && x.qty !== undefined);
+  if (w && !w.dest && counted.length && counted.every((x) => +x.qty === 0) && !variantsOf(workId).some((x) => x.onDemand)) updateWork(w.id, { dest: 'vendida' });
+}
+
 export function deleteVariant(id) {
   const v = getVariant(id);
   if (!v) return null;
@@ -502,7 +528,7 @@ export function duplicateVariant(id) {
   if (!v) return null;
   const w = getWork(v.workId);
   const t = now();
-  const nv = { ...clone(v), id: uid(), c: t, u: t, state: 'Borrador', url: '' };
+  const nv = { ...clone(v), id: uid(), c: t, u: t, state: 'Borrador', url: '', shop: copyShop(v.shop) };
   S.variants[nv.id] = nv;
   if (w) recodeVariants(w, t);
   commit();
@@ -601,7 +627,21 @@ export function trashFile(id) {
   if (f.workId) addLog(f.workId, [{ f: '_file', label: f.kind === 'photo' ? 'Foto eliminada' : 'Archivo eliminado', old: f.orig || f.name || '', val: null }], t);
   commit();
 }
-export function restoreFile(id) { const f = getFile(id); if (f) { f.trashed = null; f.u = now(); commit(); } }
+export function restoreFile(id) { const f = getFile(id); if (f) { f.trashed = null; f.u = now(); if (f.webSlot) f.webAt = f.u; commit(); } }
+
+// ── Web ────────────────────────────────────────────────────
+// Un registro por texto cambiado: { id, es, ca, prev }. Las fotos son archivos normales con «webSlot».
+export const webText = (id) => (S.web[id] && !S.web[id].del ? S.web[id] : null);
+export function setWebText(id, { es = '', ca = '' }) {
+  const cur = webText(id);
+  if ((cur?.es || '') === es && (cur?.ca || '') === ca) return;
+  // Se guardan las cinco versiones anteriores.
+  const prev = [{ es: cur?.es || '', ca: cur?.ca || '', at: cur?.u || now(), by: cur?.by || null }, ...(cur?.prev || [])].slice(0, 5);
+  S.web[id] = { id, es, ca, by: actor, prev: cur ? prev : [], u: now() };
+  commit();
+}
+export const webPhoto = (slot) => liveFiles().filter((f) => f.webSlot === slot).sort((a, b) => (b.webAt || b.c || 0) - (a.webAt || a.c || 0))[0] || null;
+export const webPhotos = () => liveFiles().filter((f) => f.webSlot);
 export function purgeFile(id) {
   const f = getFile(id);
   if (!f) return;
