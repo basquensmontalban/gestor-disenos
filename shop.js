@@ -110,8 +110,8 @@ export function shopState(v) {
   if (!x.sentAt) return x.handle ? 'changed' : 'fresh';
   return x.sentSig === signature(v) ? 'ok' : 'changed';
 }
-// Lo que va a la tienda. Fuera: obras con destino (vendida, regalada…) y variantes pausadas o retiradas.
-export const shopVariants = () => st.works().filter((w) => !w.dest).flatMap((w) => st.variantsOf(w.id)).filter((v) => shopOf(v).on && !['Pausada', 'Retirada'].includes(v.state));
+// Lo que va a la tienda. Fuera: obras personales, con destino (vendida, regalada…) y variantes pausadas o retiradas.
+export const shopVariants = () => st.works().filter((w) => !w.dest && !st.isPersonal(w)).flatMap((w) => st.variantsOf(w.id)).filter((v) => shopOf(v).on && !['Pausada', 'Retirada'].includes(v.state));
 
 // ── CSV de Shopify ─────────────────────────────────────────
 const META = [
@@ -273,6 +273,7 @@ export function applyProducts(plan) {
     const v = st.getVariant(vid);
     if (!v) continue;
     n++;
+    if (st.getWork(v.workId).sell !== 'si') st.updateWork(v.workId, { sell: 'si' });
     // Un producto enlazado por primera vez: lo que hay aquí todavía no se ha enviado.
     st.updateShop(vid, { on: true, handle: p.handle, status: p.status, stock: p.stock, readAt: Date.now(), ...(shopOf(v).sec ? {} : { sec: proposedSection(st.getWork(v.workId), v) }) });
     const patch = {};
@@ -309,6 +310,7 @@ export function shopBlock(vid, refresh) {
   const v = st.getVariant(vid), w = st.getWork(v.workId), x = shopOf(v);
   const upd = (patch) => { st.updateShop(vid, patch); refresh(); };
   const kids = [toggle('Vender en la web', !!x.on, 'Pasa a la lista de productos de la tienda', (on) => {
+    if (on && w.sell !== 'si') st.updateWork(w.id, { sell: 'si' });
     const ch = 'Tienda propia';
     if (on && (st.S.settings.channels || []).includes(ch) && !(v.channels || []).includes(ch)) st.updateVariant(vid, { channels: [...(v.channels || []), ch] });
     upd({ on, ...(on && !x.sec ? { sec: proposedSection(w, v) } : {}) });

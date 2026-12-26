@@ -305,12 +305,13 @@ function fixCodes() {
 // ── Obras ──────────────────────────────────────────────────
 export const getWork = (id) => (id && S.works[id] && !S.works[id].del ? S.works[id] : null);
 export const works = () => alive(S.works).filter((w) => !w.trashed);
+export const isPersonal = (w) => w?.sell === 'no';
 export const trashedWorks = () => alive(S.works).filter((w) => w.trashed).sort((a, b) => b.trashed - a.trashed);
 export const workTitle = (w) => w.name || '(sin nombre)';
 
 export const WORK_LABELS = {
   name: 'Nombre', type: 'Tipo', code: 'Código', authors: 'Autor', owners: 'Encargado', state: 'Estado', dest: 'Destino',
-  sell: '¿La queremos vender?', date: 'Fecha de creación', themes: 'Temática', styles: 'Estilo', collection: 'Colección',
+  sell: 'Tienda o personal', date: 'Fecha de creación', themes: 'Temática', styles: 'Estilo', collection: 'Colección',
   tags: 'Etiquetas', review: 'Revisar', descInt: 'Descripción interna', descEs: 'Descripción para la venta (castellano)',
   descCa: 'Descripción para la venta (catalán)', cover: 'Foto principal', next: 'Próximo paso', notes: 'Notas',
   rights: 'Derechos cedidos', trashed: 'Papelera', imported: 'Pendiente de revisar (importada)',

@@ -18,6 +18,7 @@ const SCAL_ORDER = { 'Muy alta': 0, Media: 1, Baja: 2, Ninguna: 3 };
 function rows() {
   const out = [];
   for (const w of st.works()) {
+    if (st.isPersonal(w)) continue;
     if (typeFilter && w.type !== typeFilter) continue;
     for (const v of st.variantsOf(w.id)) {
       const m = st.worstMargin(v);

@@ -62,7 +62,8 @@ function matchesQuery(w, tokens) {
 // ── Filtros ────────────────────────────────────────────────
 const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag'];
 const activeFilters = () => F_KEYS.filter((k) => D.filters[k]).length + (onlyReview ? 1 : 0);
-function passes(w, { type = true } = {}) {
+// Las personales solo pasan si se piden con el filtro (o con «personal», para contar las que se quedan fuera).
+function passes(w, { type = true, personal = false } = {}) {
   const f = D.filters;
   if (type && D.typeTab && w.type !== D.typeTab) return false;
   if (onlyReview && !w.review?.on && !w.imported) return false;
@@ -70,7 +71,7 @@ function passes(w, { type = true } = {}) {
   if (f.author && !(w.authors || []).includes(f.author)) return false;
   if (f.state && w.state !== f.state) return false;
   if (f.dest && (f.dest === '-' ? !!w.dest : w.dest !== f.dest)) return false;
-  if (f.sell && (w.sell || '') !== f.sell) return false;
+  if (f.sell ? (w.sell || '-') !== f.sell : !personal && st.isPersonal(w)) return false;
   if (f.theme && !(w.themes || []).includes(f.theme)) return false;
   if (f.collection && w.collection !== f.collection) return false;
   if (f.tag && !(w.tags || []).includes(f.tag)) return false;
@@ -96,7 +97,7 @@ function filterSheet() {
     const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
     const type = st.getType(D.typeTab);
     const states = type ? type.workStates : uniq(st.types().flatMap((t) => t.workStates));
-    const opt = (label, key, values) => field(label, select([['', 'Todos'], ...values], f[key] || '', { onchange: (e) => set(key, e.target.value) }));
+    const opt = (label, key, values, all = 'Todos') => field(label, select([['', all], ...values], f[key] || '', { onchange: (e) => set(key, e.target.value) }));
     const wide = matchMedia('(min-width: 1000px)').matches;
     return [
       D.person ? toggle('Lo mío', !!f.mine, 'Solo las obras en las que eres autor o encargado', (on) => set('mine', on)) : null,
@@ -104,7 +105,7 @@ function filterSheet() {
       st.people().length ? opt('Autor', 'author', st.people().map((p) => [p.id, p.name])) : null,
       opt('Estado', 'state', states.map((x) => [x, x])),
       opt('Destino', 'dest', [['-', 'Sin decidir'], ...DESTS.filter((d) => d[0])]),
-      opt('¿La queremos vender?', 'sell', SELL),
+      opt('Tienda o personal', 'sell', [...SELL, ['-', 'Sin decidir']], 'Todas menos las personales'),
       opt('Temática', 'theme', uniq(ws.flatMap((w) => w.themes || [])).map((x) => [x, x])),
       opt('Colección', 'collection', uniq(ws.map((w) => w.collection)).map((x) => [x, x])),
       opt('Etiqueta', 'tag', (st.S.settings.tags || []).map((x) => [x, x])),
@@ -131,13 +132,13 @@ function card(w) {
     h('div', { class: 'wbar' }, authors.map((p) => h('i', { style: `background:${p.color}`, title: p.name }))),
     w.review?.on || w.imported ? h('span', { class: 'wflag', title: w.imported ? 'Importada: pendiente de revisar' : w.review.note || 'Revisar' }, icon('flag')) : null,
     h('div', { class: 'wbody' },
-      h('div', { class: 'wcode' }, w.code || 'Sin código', w.dest ? badge(destName(w.dest), w.dest === 'descartada' ? 'bad' : 'ok') : badge(w.state || 'Idea')),
+      h('div', { class: 'wcode' }, w.code || 'Sin código', w.dest ? badge(destName(w.dest), w.dest === 'descartada' ? 'bad' : 'ok') : badge(w.state || 'Idea'), w.sell === 'quiza' || w.sell === 'no' ? badge(w.sell === 'no' ? 'Personal' : 'Susceptible', 'low') : null),
       h('div', { class: 'wname' }, st.workTitle(w)),
       w.next ? h('div', { class: 'wnext' }, '→ ' + w.next) : null));
 }
 function tableView(list) {
   return h('div', { class: 'scrollx' }, h('table', { class: 'wt' },
-    h('thead', {}, h('tr', {}, ['', 'Código', 'Nombre', 'Tipo', 'Autor', 'Estado', 'Destino', '¿Vender?', 'Variantes', 'Próximo paso'].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ['', 'Código', 'Nombre', 'Tipo', 'Autor', 'Estado', 'Destino', 'Tienda', 'Variantes', 'Próximo paso'].map((t) => h('th', {}, t)))),
     h('tbody', {}, list.map((w) => {
       const cover = st.coverOf(w);
       return h('tr', { onclick: () => openWork(w.id) },
@@ -160,10 +161,16 @@ function renderWorks(main) {
   const results = h('div');
   const nf = activeFilters();
   const inboxN = st.inbox().length;
-  const reviewN = all.filter((w) => w.review?.on || w.imported).length;
+  const reviewN = all.filter((w) => (D.filters.sell === 'no' || !st.isPersonal(w)) && (w.review?.on || w.imported)).length;
   const counted = all.filter((w) => passes(w, { type: false }));
   const typeChip = (id, text) => h('button', { class: 'chip' + ((D.typeTab || '') === id ? ' on' : ''), onclick: () => setDevice({ typeTab: id }) },
     text, h('span', { class: 'n' }, String(counted.filter((w) => !id || w.type === id).length)));
+
+  // Accesos rápidos: solo cuando hay obras con esa marca o el filtro está puesto.
+  const sellN = (id) => all.filter((w) => w.sell === id && (!D.typeTab || w.type === D.typeTab)).length;
+  const sellChip = (id, text) => (all.some((w) => w.sell === id) || D.filters.sell === id
+    ? h('button', { class: 'chip' + (D.filters.sell === id ? ' on' : ''), onclick: () => setDeviceIn('filters', 'sell', D.filters.sell === id ? '' : id) }, text, h('span', { class: 'n' }, String(sellN(id)))) : null);
+  const sellChips = [sellChip('si', 'Para la tienda'), sellChip('quiza', 'Susceptibles de tienda'), sellChip('no', 'Personales')].filter(Boolean);
 
   const fill = () => {
     const list = visibleWorks();
@@ -176,13 +183,18 @@ function renderWorks(main) {
           h('button', { class: 'btn', onclick: () => pickScans() }, icon('images'), 'Varias escaneadas'))));
       return;
     }
+    // Al buscar, avisa de las personales que coinciden y no se ven.
+    const tokens = st.norm(query).split(/\s+/).filter(Boolean);
+    const hiddenN = tokens.length && !D.filters.sell ? all.filter((w) => st.isPersonal(w) && passes(w, { personal: true }) && matchesQuery(w, tokens)).length : 0;
+    const hiddenNote = hiddenN ? h('p', { class: 'muted', style: 'text-align:center;margin:10px 0' }, hiddenN === 1 ? 'También coincide 1 obra personal. ' : `También coinciden ${hiddenN} obras personales. `,
+      h('button', { class: 'linkbtn', onclick: () => setDeviceIn('filters', 'sell', 'no') }, 'Ver')) : '';
     if (!list.length) {
-      results.replaceChildren(h('div', { class: 'empty' }, icon('search'), h('p', {}, 'Ninguna obra coincide con lo que buscas.'),
+      results.replaceChildren(hiddenNote, h('div', { class: 'empty' }, icon('search'), h('p', {}, 'Ninguna obra coincide con lo que buscas.'),
         nf || D.typeTab || query ? h('button', { class: 'btn', onclick: () => { query = ''; onlyReview = false; setDevice({ typeTab: '', filters: Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : ''])) }); } }, 'Ver todas') : null));
       return;
     }
     const wide = matchMedia('(min-width: 1000px)').matches;
-    results.replaceChildren(wide && D.view === 'table' ? tableView(list) : h('div', { class: 'gallery' }, list.map(card)));
+    results.replaceChildren(wide && D.view === 'table' ? tableView(list) : h('div', { class: 'gallery' }, list.map(card)), hiddenNote);
   };
   q.addEventListener('input', () => { query = q.value; fill(); });
   refill = fill;
@@ -192,6 +204,7 @@ function renderWorks(main) {
       h('div', { class: 'search' }, icon('search'), q),
       h('button', { class: 'icon-btn' + (nf ? ' on' : ''), 'aria-label': 'Filtros y orden', title: 'Filtros y orden', onclick: filterSheet }, icon('filter'), nf ? h('span', { class: 'dot' }) : null)),
     h('div', { class: 'chips' }, typeChip('', 'Todos'), st.types().map((t) => typeChip(t.id, `${t.icon || ''} ${t.short || t.name}`.trim()))),
+    sellChips.length ? h('div', { class: 'chips sellchips' }, sellChips) : null,
     scanCount() ? h('button', { class: 'strip', onclick: resumeScans }, icon('images'), 'Escaneos por pasar a ficha', h('small', {}, scanCount() === 1 ? '1 imagen · Seguir' : `${scanCount()} imágenes · Seguir`)) : null,
     inboxN ? h('button', { class: 'strip', onclick: openInbox }, icon('inbox'), 'Por ordenar', h('small', {}, inboxN === 1 ? '1 captura' : `${inboxN} capturas`)) : null,
     reviewN || onlyReview ? h('button', { class: 'strip warn', onclick: () => { onlyReview = !onlyReview; rerender(); } }, icon('flag'),

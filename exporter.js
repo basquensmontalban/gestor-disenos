@@ -21,7 +21,7 @@ const DAY = 864e5;
 
 // ── CSV de obras y variantes (con todo, para la copia) ─────
 function worksCsv() {
-  const head = ['Código', 'Nombre', 'Tipo', 'Autor', 'Encargado', 'Estado', 'Destino', '¿Vender?', 'Fecha de creación', 'Temática', 'Estilo', 'Colección', 'Etiquetas', 'Próximo paso', 'Revisar', 'Descripción interna', 'Descripción (castellano)', 'Descripción (catalán)', 'Notas', 'Preguntas en la calle', 'Campos del tipo'];
+  const head = ['Código', 'Nombre', 'Tipo', 'Autor', 'Encargado', 'Estado', 'Destino', 'Tienda o personal', 'Fecha de creación', 'Temática', 'Estilo', 'Colección', 'Etiquetas', 'Próximo paso', 'Revisar', 'Descripción interna', 'Descripción (castellano)', 'Descripción (catalán)', 'Notas', 'Preguntas en la calle', 'Campos del tipo'];
   const lines = [head.map(q).join(';')];
   for (const w of st.works()) {
     const type = st.getType(w.type);
@@ -162,7 +162,7 @@ async function dataUrl(f) {
 }
 function pickWorks({ scope, typeId }) {
   return st.works().filter((w) => (!typeId || w.type === typeId)
-    && (scope === 'all' || (scope === 'sell' ? w.sell === 'si' : st.variantsOf(w.id).some((v) => v.state === 'Publicada'))))
+    && (scope === 'every' || (scope === 'all' ? !st.isPersonal(w) : scope === 'sell' ? w.sell === 'si' : scope === 'maybe' ? w.sell === 'quiza' : !st.isPersonal(w) && st.variantsOf(w.id).some((v) => v.state === 'Publicada'))))
     .sort((a, b) => String(a.code || 'ZZZ').localeCompare(String(b.code || 'ZZZ'), 'es', { numeric: true }));
 }
 export async function catalogHtml({ scope = 'all', typeId = '', prices = true, costs = false, forDocs = false } = {}) {
@@ -195,7 +195,7 @@ ${vs.length ? `<table class="vt">${vhead}${vrows}</table>` : ''}
 </div>`);
   }
   const title = `Catálogo del Taller · ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  const sub = [scope === 'sell' ? 'Obras que queremos vender' : scope === 'pub' ? 'Obras con variantes publicadas' : 'Todas las obras', typeId ? st.getType(typeId)?.name : '', `${list.length} obra${list.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  const sub = [scope === 'sell' ? 'Obras para la tienda' : scope === 'maybe' ? 'Obras susceptibles de tienda' : scope === 'pub' ? 'Obras con variantes publicadas' : 'Todas las obras', typeId ? st.getType(typeId)?.name : '', `${list.length} obra${list.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   return { count: list.length, title, html: `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>body{font-family:Georgia,'Times New Roman',serif;color:#23201b;max-width:820px;margin:24px auto;padding:0 16px;line-height:1.45}
 h1{font-size:26px;margin:0}.sub{color:#6b6459;margin:4px 0 24px}h2{font-size:19px;margin:0 0 8px}
@@ -213,7 +213,7 @@ export function catalogSheet() {
     const n = pickWorks(o).length;
     return [
       h('p', { class: 'muted' }, 'Un documento con la foto, los datos y las variantes de cada obra. Para repasarlo con calma, imprimirlo o enseñarlo.'),
-      field('Qué obras', select([['all', 'Todas'], ['sell', 'Solo las que queremos vender'], ['pub', 'Solo las que tienen variantes publicadas']], o.scope, { onchange: (e) => { o.scope = e.target.value; s.refresh(); } })),
+      field('Qué obras', select([['all', 'Todas menos las personales'], ['sell', 'Solo las que son para la tienda'], ['maybe', 'Solo las susceptibles de tienda'], ['every', 'Todas, también las personales'], ['pub', 'Solo las que tienen variantes publicadas']], o.scope, { onchange: (e) => { o.scope = e.target.value; s.refresh(); } })),
       field('Tipo', select([['', 'Todos'], ...st.types().map((t) => [t.id, t.name])], o.typeId, { onchange: (e) => { o.typeId = e.target.value; s.refresh(); } })),
       toggle('Con precios', o.prices, null, (on) => { o.prices = on; }),
       toggle('Con costes y márgenes', o.costs, 'Solo para vosotros: no lo enseñéis fuera', (on) => { o.costs = on; }),

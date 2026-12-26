@@ -14,7 +14,9 @@ export const SCAL_LEVELS = ['Muy alta', 'Media', 'Baja', 'Ninguna'];
 
 export const VARIANT_STATES = ['Borrador', 'Muestra pedida', 'Aprobada', 'Publicada', 'Pausada', 'Retirada'];
 export const DESTS = [['', 'Sin decidir'], ['vendida', 'Vendida'], ['regalada', 'Regalada'], ['nuestra', 'Nuestra'], ['descartada', 'Descartada']];
-export const SELL = [['si', 'Sí'], ['quiza', 'Quizá'], ['no', 'No']];
+// Qué se hace con cada obra. Es un solo dato: «personal» y «susceptible de tienda» no pueden ir a la vez.
+// Las personales (no) no salen en la vista normal ni van nunca a la tienda.
+export const SELL = [['si', 'Para la tienda'], ['quiza', 'Susceptible de tienda'], ['no', 'Personal']];
 export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final', 'Pieza final'], ['mockup', 'Mockup']];
 export const DEFAULT_CHANNELS = ['LaTostadora', 'Tienda propia', 'Etsy', 'Feria', 'Vinted', 'Wallapop', 'Venta directa'];
 export const DEFAULT_TAGS = ['encargo', 'prueba', 'fallo', 'inspiracion'];

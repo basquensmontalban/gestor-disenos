@@ -218,7 +218,7 @@ export async function resumeScans() {
       });
       made = w.id;
       const texts = { descEs: cur.descEs, descCa: cur.descCa };
-      if (web.on || texts.descEs || texts.descCa) st.updateWork(w.id, { ...texts, ...(web.on && !sticky.sell ? { sell: 'si' } : {}) }, { log: false });
+      if (web.on || texts.descEs || texts.descCa) st.updateWork(w.id, { ...texts, ...(web.on ? { sell: 'si' } : {}) }, { log: false });
       await putImage(w.id, it, p, { keep: sticky.keep, role: roleOf(type) });
       addProducts(w.id, items);
       const nWeb = Object.keys(items).length;
@@ -375,7 +375,7 @@ export async function resumeScans() {
     const web = webOf(sticky.typeId);
     const area = (key, ph) => { const t = h('textarea', { class: 'inp', rows: 2, placeholder: ph }, cur[key]); t.addEventListener('input', () => { cur[key] = t.value.trim(); }); return t; };
     const shop = !sups.length ? null : h('div', { class: 'scan-shop' },
-      toggle('Vender en la web', web.on, 'Crea ya los productos de esta imagen, y salen en la pestaña Web', (on) => { web.on = on; s.refresh(); }),
+      toggle('Vender en la web', web.on, 'Crea ya los productos de esta imagen, y salen en la pestaña Web', (on) => { web.on = on; if (on) sticky.sell = 'si'; s.refresh(); }),
       web.on ? [
         field('Qué se vende', chips(sups.map((x) => [x.code, x.name]), Object.keys(web.items), (codes) => {
           web.items = Object.fromEntries(codes.map((c) => [c, web.items[c] || { sec: proposedSection({ type: type.id }, { support: c }), price: '' }]));
@@ -408,7 +408,11 @@ export async function resumeScans() {
       people.length > 1 ? field('Autoría', chips(people.map((p) => [p.id, p.name, p.color]), sticky.authors, (v) => { sticky.authors = v; }, { multi: true })) : null,
       type ? field('Estado', chips(type.workStates, cur.state, (v) => { cur.state = v; }, { allowNone: false })) : null,
       field('Temáticas', tagsInput(cur.themes, themeOpts, (v) => { cur.themes = v; }, sticky.prevThemes.length ? 'Añadir… (las de la anterior salen primero)' : 'Añadir…')),
-      field('¿La queréis vender?', chips(SELL, sticky.sell, (v) => { sticky.sell = v; })),
+      field('Tienda o personal', chips(SELL, sticky.sell, (v) => {
+        sticky.sell = v || '';
+        // Solo lo que es «para la tienda» puede tener ya productos en la web.
+        if (web.on && v !== 'si') { web.on = false; s.refresh(); }
+      }), 'Se queda puesto para la siguiente'),
       shop,
       more,
       h('button', { class: 'btn primary block', disabled: busy, onclick: save }, busy ? 'Guardando…' : Q.length === 1 ? 'Guardar y terminar' : 'Guardar y siguiente'),

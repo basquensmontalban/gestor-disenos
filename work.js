@@ -126,6 +126,18 @@ export function openWork(id) {
     );
   }
 
+  // Lo personal y lo que solo es susceptible de tienda no puede tener productos en la web.
+  async function setSell(v) {
+    const on = v === 'si' ? [] : st.variantsOf(id).filter((x) => x.shop?.on);
+    if (on.length) {
+      const sent = on.some((x) => x.shop.handle);
+      if (!(await confirmSheet('¿Quitarla de la web?', `Tiene ${on.length === 1 ? '1 producto marcado' : on.length + ' productos marcados'} «Vender en la web»: se desmarca${on.length === 1 ? '' : 'n'} y conserva${on.length === 1 ? '' : 'n'} sus datos.${sent ? ' Si ya está publicada en la tienda, tendrás que quitarla allí también.' : ''}`, { ok: 'Quitar de la web' }))) return s.refresh(true);
+      for (const x of on) st.updateShop(x.id, { on: false });
+    }
+    save({ sell: v }, true);
+    if (v === 'no') toast('Marcada como personal: ya no sale en la vista normal. Está en «Personales».', { ms: 6000 });
+  }
+
   function pickState() {
     const w = st.getWork(id);
     const states = st.getType(w.type)?.workStates || ['Idea'];
@@ -188,7 +200,7 @@ export function openWork(id) {
       field('Tipo', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), w.type || '', (v) => save({ type: v }, true), { allowNone: false })),
       ppl.length ? field('Autor', chips(ppl, w.authors || [], (v) => save({ authors: v }, true), { multi: true })) : null,
       ppl.length ? field('Encargado', chips(ppl, w.owners || [], (v) => save({ owners: v }), { multi: true }), 'Quién se ocupa de producirla y venderla') : null,
-      field('¿La queremos vender?', chips(SELL, w.sell || '', (v) => save({ sell: v }))),
+      field('Tienda o personal', chips(SELL, w.sell || '', setSell), w.sell === 'no' ? 'Solo se ve con el filtro «Personales» y nunca va a la tienda.' : w.sell === 'quiza' ? 'Todavía no está en la tienda, pero podría ir.' : null),
       field('Fecha de creación', date, 'Vale una fecha aproximada: solo el mes o solo el año'),
       field('Temática', tagsInput(w.themes, st.suggestions('themes'), (v) => save({ themes: v }), 'Añadir temática…')),
       field('Estilo', tagsInput(w.styles, st.suggestions('styles'), (v) => save({ styles: v }), 'Añadir estilo…')),

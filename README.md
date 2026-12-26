@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.7.1 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
+Versión 0.8.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -95,7 +95,7 @@ La app solo puede ver los archivos que crea ella misma en Drive. No ve el resto 
 - **Por ordenar**: cada captura se convierte en obra, se añade a una obra que ya existe o se borra.
 - **Revisar**: toca la franja «Revisar» para ver solo lo que tiene esa marca.
 - **Buscador**: entiende sin tildes y con erratas. Busca en nombre, código, temática, notas y variantes.
-- **Filtros y orden** (botón del embudo): lo mío, autor, estado, destino, ¿vender?, temática, colección y etiqueta. En el ordenador, también la vista de tabla.
+- **Filtros y orden** (botón del embudo): lo mío, autor, estado, destino, tienda o personal, temática, colección y etiqueta. En el ordenador, también la vista de tabla.
 - **En el ordenador**: la ficha se abre a la derecha y la galería sigue a la vista. Se pueden arrastrar fotos a la galería y archivos a la ficha.
 
 ### Fichas de escaneos (ficha a ficha)
@@ -105,10 +105,10 @@ Para pasar a la app un montón de ilustraciones escaneadas, una ficha por imagen
 - **Cómo se abre**:
   - En el ordenador, arrastra **varias imágenes** (TIFF, PNG o JPG) sobre la galería. Si arrastras una sola foto, sale el alta rápida de siempre; un TIFF solo también abre este modo.
   - En cualquier aparato: botón **＋ › Varias escaneadas: ficha a ficha**, y elige las imágenes.
-- **Cada imagen sale grande** con su tamaño en píxeles y su resolución (ppp). Al lado, la ficha: nombre, tipo, origen, autoría, estado, temáticas y ¿vender?. En **Más datos**: la fecha, una descripción interna y los campos del tipo (papel, medio, tamaño…).
+- **Cada imagen sale grande** con su tamaño en píxeles y su resolución (ppp). Al lado, la ficha: nombre, tipo, origen, autoría, estado, temáticas y tienda o personal. En **Más datos**: la fecha, una descripción interna y los campos del tipo (papel, medio, tamaño…).
 - **El nombre** se propone a partir del nombre del archivo (`zorro_lector.tif` → «Zorro lector»). Los nombres de escáner o de cámara (`scan0002`, `IMG_2034`) no se usan. Sin nombre también se guarda: queda en «Revisar».
 - **Guardar y siguiente** (o **Intro** en el nombre, o **Ctrl + Intro** desde cualquier campo, en el ordenador). La obra queda creada con su código y sale la imagen siguiente.
-- **Lo que se repite se queda puesto** para la siguiente: tipo, origen, autoría, estado, ¿vender?, fecha y los campos del tipo. El nombre, las temáticas y la descripción empiezan vacíos en cada ficha (las temáticas de la anterior salen las primeras en las sugerencias).
+- **Lo que se repite se queda puesto** para la siguiente: tipo, origen, autoría, estado, tienda o personal, fecha y los campos del tipo. El nombre, las temáticas y la descripción empiezan vacíos en cada ficha (las temáticas de la anterior salen las primeras en las sugerencias).
 - **Vender en la web**: enciéndelo para crear ya los productos de esa imagen. Marca qué se vende (lámina, camiseta, original…), su sección y su precio, y escribe la descripción para el cliente si la tienes. Es lo mismo que añadir la variante a mano en la ficha y marcar **Vender en la web**: el producto sale en la pestaña **Web** y en **Ajustes › Tienda online**. Productos, secciones y precios se quedan puestos para la siguiente imagen; las descripciones, no.
 - **Qué se guarda de cada imagen**: una foto reducida (para la galería, el catálogo…) y, si no lo quitas en Más datos, **el archivo original a tamaño completo** como archivo «escaneo», con su comprobación de resolución. Si un TIFF no se puede enseñar, se guarda solo el original y la ficha se queda sin foto.
 - **Otros botones**:
@@ -131,6 +131,21 @@ Para pasar a la app un montón de ilustraciones escaneadas, una ficha por imagen
 - **Revisar**: márcalo cuando falte un dato. Lo que no se sabe se deja vacío.
 - **Historial**: quién cambió qué, con «Recuperar el anterior».
 - **Papelera**: la obra deja de verse pero se recupera desde Ajustes › Papelera.
+
+### Tienda o personal
+
+Una sola base de datos para los dos, y en cada obra una marca que dice qué se hace con ella:
+
+- **Para la tienda**: la vais a vender. Se pone sola al encender **Vender en la web** en una variante.
+- **Susceptible de tienda**: todavía no está incluida, pero podría ir.
+- **Personal**: nunca irá a la tienda. No sale en la vista normal de Diseños, ni en Números, ni en el catálogo (salvo que lo pidáis), ni en la web.
+
+Se elige en la ficha, en el alta rápida o en las fichas de escaneos. Es una sola marca, así que no se puede ser personal y susceptible a la vez. Sin marcar quiere decir «sin decidir».
+
+- **Para verlas**: en Diseños, los botones **Para la tienda**, **Susceptibles de tienda** y **Personales**, debajo de los tipos. Se vuelve a la vista normal tocando otra vez el mismo botón.
+- **Al buscar**, si alguna personal coincide, la app lo dice y se puede ver con un toque.
+- Si marcas como personal o susceptible una obra que está en la web, la app pregunta antes de quitarla.
+- Las personales sí van en la copia completa y en las copias de seguridad. No son privadas: las veis los dos.
 
 ### Variantes (lo que se vende)
 
@@ -216,7 +231,7 @@ Si le pasáis a Claude fotos o una lista de obras, os puede preparar un archivo 
 
 **Ajustes › Importar y exportar › Catálogo**. Una página por obra con su foto, sus datos y la tabla de variantes.
 
-- Elegís qué entra: todas las obras, solo las que queréis vender o solo las que tienen algo publicado; un tipo o todos; con precios o sin ellos; con costes o sin ellos (para enseñarlo fuera, dejad los costes quitados).
+- Elegís qué entra: todas menos las personales, solo las que son para la tienda, solo las susceptibles, todas, o solo las que tienen algo publicado; un tipo o todos; con precios o sin ellos; con costes o sin ellos (para enseñarlo fuera, dejad los costes quitados).
 - **Crear en Google Docs**: lo deja como documento de Google en Drive › Tienda › Catálogos, listo para retocar, compartir o pasar a PDF.
 - **Descargar para imprimir**: un archivo que se abre en el navegador. Desde ahí, Imprimir › Guardar como PDF.
 
@@ -333,7 +348,7 @@ Llegará en las fases siguientes:
 
 **Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 37; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
 
-Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.7.2`).
+Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.8.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › La app › **Buscar actualización**.
 Usad todos los aparatos con la misma versión: uno con una versión antigua no sube nada hasta actualizarse.
 

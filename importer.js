@@ -73,7 +73,7 @@ export function planImport(json) {
     if (raw?.date) { if (DATE_RE.test(str(raw.date))) work.date = str(raw.date); else doubts.push(`Fecha «${raw.date}»: escribe AAAA-MM-DD, AAAA-MM o AAAA.`); } else work.date = '';
     if (raw?.state) { if (type?.workStates.some((s) => n(s) === n(raw.state))) work.state = type.workStates.find((s) => n(s) === n(raw.state)); else doubts.push(`Estado «${raw.state}»: no es uno de los pasos de ${type?.name || 'este tipo'}.`); }
     if (raw?.dest) { const d = DESTS.find((x) => x[0] && (n(x[0]) === n(raw.dest) || n(x[1]) === n(raw.dest))); if (d) work.dest = d[0]; else doubts.push(`Destino «${raw.dest}» no existe.`); }
-    if (raw?.sell) { const d = SELL.find((x) => n(x[0]) === n(raw.sell) || n(x[1]) === n(raw.sell)); if (d) work.sell = d[0]; else doubts.push(`«¿Vender?»: «${raw.sell}» no es sí, no ni quizá.`); }
+    if (raw?.sell) { const d = SELL.find((x) => n(x[0]) === n(raw.sell) || n(x[1]) === n(raw.sell)); if (d) work.sell = d[0]; else doubts.push(`«Tienda o personal»: «${raw.sell}» no es ninguna de las opciones.`); }
     for (const k of TEXT_KEYS) if (str(raw?.[k])) work[k] = str(raw[k]);
     for (const k of LIST_KEYS) if (raw?.[k]) { work[k] = [...new Set([].concat(raw[k]).map(str).filter(Boolean))]; work[k].forEach((v) => noteNew(k, v)); }
     if (work.collection) noteNew('collection', work.collection);

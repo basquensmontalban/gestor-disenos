@@ -3,6 +3,7 @@ import * as st from './store.js';
 import { D, setDevice } from './device.js';
 import { addPhotos, thumbImg } from './files.js';
 import { openWork } from './work.js';
+import { SELL } from './types.js';
 import { startScans, pickScans } from './scans.js';
 import { h, icon, field, inp, toggle, toast, openSheet, confirmSheet, pickFiles, chips, fmtDateTime, nav } from './ui.js';
 
@@ -25,6 +26,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
   let note = entry?.text || '';
   let typeId = st.getType(D.lastType) ? D.lastType : st.types()[0]?.id || '';
   let origin = D.lastOrigin || 'Digital';
+  let sell = entry?.sell || '';
   let serie = false;
   const urls = new Map();
   const urlOf = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
@@ -49,7 +51,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
     if (serie && type && files.length > 1) {
       // Alta en serie: una obra por foto, con el nombre pendiente.
       for (const f of files) {
-        const w = st.createWork({ type: typeId, fields, review: { on: true, note: 'Falta el nombre' } });
+        const w = st.createWork({ type: typeId, fields, sell, review: { on: true, note: 'Falta el nombre' } });
         await addPhotos([f], { workId: w.id });
       }
       s.close();
@@ -57,7 +59,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
       return;
     }
     if (name && type) {
-      const w = st.createWork({ name, type: typeId, fields, notes: inboxId ? '' : note });
+      const w = st.createWork({ name, type: typeId, fields, sell, notes: inboxId ? '' : note });
       if (inboxId) st.resolveInbox(inboxId, w.id);
       await addPhotos(files, { workId: w.id });
       s.close();
@@ -67,10 +69,11 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
     }
     // Sin nombre o sin tipo: a «Por ordenar».
     if (inboxId) {
-      st.updateInbox(inboxId, { text: [name, note].filter(Boolean).join(' · ') });
+      st.updateInbox(inboxId, { text: [name, note].filter(Boolean).join(' · '), sell });
       await addPhotos(files, { inboxId });
     } else {
       const e = st.addInbox([name, note].filter(Boolean).join(' · '));
+      if (sell) st.updateInbox(e.id, { sell });
       await addPhotos(files, { inboxId: e.id });
     }
     s.close();
@@ -103,6 +106,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
       field('Nombre', nameI),
       field('Tipo', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), typeId, (v) => { typeId = v; s.refresh(); })),
       type?.letterBy ? field('Origen', chips(Object.keys(type.letterBy.map), origin, (v) => { origin = v; }, { allowNone: false }), 'Decide la letra del código: D digital, A acuarela, I otro') : null,
+      field('Tienda o personal', chips(SELL, sell, (v) => { sell = v || ''; }), 'Opcional: se puede decidir otro día'),
       entry || note ? field('Texto', noteI) : null,
       files.length > 1 && !inboxId ? toggle('Una obra por foto', serie, 'Alta en serie: para documentar de golpe piezas que ya tenéis', (on) => { serie = on; relabel(); }) : null,
       files.length > 1 && !inboxId ? h('button', { class: 'linkbtn', onclick: () => { s.close(); startScans(files); } }, 'O rellenar una ficha por foto, de una en una') : null,
