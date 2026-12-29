@@ -22,6 +22,8 @@ export const DESTS = [['', 'Sin decidir'], ['vendida', 'Vendida'], ['regalada', 
 // Qué se hace con cada obra. Es un solo dato: «personal» y «susceptible de tienda» no pueden ir a la vez.
 // Las personales (no) no salen en la vista normal ni van nunca a la tienda.
 export const SELL = [['si', 'Para la tienda'], ['quiza', 'Susceptible de tienda'], ['no', 'Personal']];
+// En qué punto está cada imagen de un diseño (phases.js). La app reconoce sola las de fábrica.
+export const PHASES = [['lapiz', 'Lápiz'], ['linea', 'Línea'], ['acuarela', 'Acuarela'], ['fachada', 'Foto con fachada'], ['lugar', 'Foto del lugar'], ['vector', 'Línea vectorizada']];
 export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final', 'Pieza final'], ['contraluz', 'A contraluz'], ['mockup', 'Mockup']];
 export const VATS = [[21, '21 %'], [10, '10 %'], [4, '4 %'], [0, '0 %']];
 export const DECISIONS = [['aprobada', 'Aprobada'], ['descartada', 'Descartada'], ['repetir', 'Repetir prueba']];
@@ -36,10 +38,15 @@ export const EXPENSE_CATS = [
   ['material', 'Material y consumibles'], ['herramientas', 'Herramientas y máquinas'], ['produccion', 'Producción y proveedores'], ['envios', 'Envíos y embalaje'],
   ['ferias', 'Ferias y mercadillos'], ['publicidad', 'Publicidad'], ['web', 'Web y aplicaciones'], ['gestion', 'Autónomos, gestoría e impuestos'], ['muestras', 'Muestras'], ['otros', 'Otros'],
 ];
+// Movimientos de existencias. dir: 1 entra, -1 sale.
+export const MOVE_KINDS = [['inicial', 'Al empezar'], ['entrada', 'Hecho o recibido'], ['venta', 'Venta'], ['regalo', 'Regalo'], ['rotura', 'Rotura o pérdida'], ['uso', 'Uso propio'], ['devolucion', 'Devolución'], ['traslado', 'Cambio de sitio'], ['recuento', 'Recuento']];
+export const MATERIAL_CATS = [['arcilla', 'Arcilla y esmaltes'], ['vidrio', 'Vidrio, plomo y estaño'], ['metal', 'Metal'], ['papel', 'Papel y tintas'], ['prenda', 'Prendas y tela'], ['embalaje', 'Embalaje'], ['etiquetas', 'Etiquetas y tarjetas'], ['consumible', 'Consumibles del taller'], ['otros', 'Otros']];
+export const MATERIAL_UNITS = [['ud', 'ud.'], ['kg', 'kg'], ['g', 'g'], ['l', 'l'], ['ml', 'ml'], ['m', 'm'], ['m2', 'm²'], ['plancha', 'planchas'], ['hoja', 'hojas'], ['rollo', 'rollos'], ['caja', 'cajas'], ['paquete', 'paquetes']];
+export const FIXED_EVERY = [[1, 'Cada mes'], [2, 'Cada 2 meses'], [3, 'Cada 3 meses'], [6, 'Cada 6 meses'], [12, 'Cada año']];
 export const SUPPLIER_STATES = [['mirar', 'Por probar'], ['probando', 'Probando'], ['habitual', 'Habitual'], ['descartado', 'Descartado']];
 export const SUPPLIER_PAY = [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['paypal', 'PayPal'], ['bizum', 'Bizum'], ['contra', 'Contra reembolso'], ['factura', 'Factura a 30 días']];
 export const SUPPLIER_EXTRA = [];
-export const SUPPLIER_MAKES = ['Postales', 'Láminas', 'Pegatinas', 'Camisetas', 'Sudaderas', 'Bolsas de tela', 'Embalaje', 'Etiquetas', 'Arcilla y esmaltes', 'Vidrio y plomo', 'Metal', 'Madera', 'Tejidos e hilos', 'Envíos'];
+export const SUPPLIER_MAKES = ['Postales', 'Láminas', 'Pegatinas', 'Camisetas', 'Sudaderas', 'Bolsas de tela', 'Tazas impresas', 'Embalaje', 'Etiquetas', 'Arcilla y esmaltes', 'Vidrio y plomo', 'Metal', 'Madera', 'Tejidos e hilos', 'Envíos'];
 // Canales en los que vendéis vosotros; los demás son plataformas (se puede cambiar en cada canal).
 export const OWN_CHANNELS = ['Tienda propia', 'Feria', 'Venta directa'];
 export const DEFAULT_CHANNELS = ['LaTostadora', 'Tienda propia', 'Etsy', 'Feria', 'Vinted', 'Wallapop', 'Venta directa'];
@@ -101,6 +108,10 @@ export const BUILTIN_TYPES = {
       { code: 'SUD', name: 'Sudadera', method: 'digital', onDemand: true, garment: true, print: [3600, 4800] },
       { code: 'BOL', name: 'Bolsa', method: 'digital', onDemand: true, garment: true },
       { code: 'LAM', name: 'Lámina', method: 'digital', onDemand: true, print: [2480, 3508] },   // A4 a 300 ppp
+      { code: 'COL', name: 'Lámina para colorear', method: 'digital', onDemand: true },
+      { code: 'POS', name: 'Postal', method: 'digital', onDemand: true, print: [1240, 1748] },   // A6 a 300 ppp
+      { code: 'TAZ', name: 'Taza', method: 'digital', onDemand: true },
+      { code: 'PEG', name: 'Pegatina', method: 'digital', onDemand: true },
       { code: 'ORI', name: 'Original', method: 'unica', original: true, qty: 1 },
     ],
     materialSeed: ['Algodón', 'Algodón orgánico', 'Papel'],
@@ -290,3 +301,67 @@ export function guessRole(filename, type) {
   if (ext === 'psd' || ext === 'afphoto' || ext === 'afdesign' || ext === 'procreate' || ext === 'kra') return has('maestro') ? 'maestro' : 'archivo';
   return 'archivo';
 }
+
+// ── Productos ──────────────────────────────────────────────
+// Casillas que puede llevar un producto, además de las del tipo de obra (variantFields). «material» y «finish» son de todos.
+const OWN_PRINT = ['DTG', 'DTFlex', 'Bordado bajo demanda', 'Giclée', 'Digital', 'Offset', 'Sublimación'];
+export const PRODUCT_FIELDS = {
+  proveedor: { label: 'Proveedor', kind: 'suggest', seed: [] },
+  produccion: { label: 'Cómo se imprime', kind: 'suggest', seed: [] },
+  medidas: { label: 'Tamaño', kind: 'suggest', seed: [] },
+  gramaje: { label: 'Gramaje', kind: 'number', unit: 'g/m²' },
+  composicion: { label: 'Composición', kind: 'suggest', seed: ['100 % algodón', '100 % algodón orgánico', '80 % algodón, 20 % poliéster'] },
+  zona: { label: 'Dónde va el dibujo', kind: 'suggest', seed: ['Pecho', 'Pecho izquierdo', 'Espalda', 'Pecho y espalda'] },
+  tamDibujo: { label: 'Tamaño del dibujo', kind: 'suggest', seed: ['30 × 40 cm', '20 × 25 cm', '10 × 10 cm'] },
+  corte: { label: 'Corte', kind: 'suggest', seed: ['Unisex', 'Mujer', 'Niño', 'Ancho'] },
+  lavado: { label: 'Cuidados de lavado', kind: 'suggest', seed: ['Del revés, a 30 °C, sin secadora'] },
+  asas: { label: 'Asas', kind: 'suggest', seed: ['Largas', 'Cortas'] },
+  borde: { label: 'Margen blanco', kind: 'suggest', seed: ['Sin margen', '1 cm', '2 cm'] },
+  marco: { label: 'Con marco', kind: 'yesno' },
+  firmada: { label: 'Firmada', kind: 'yesno' },
+  certificado: { label: 'Con certificado de autenticidad', kind: 'yesno' },
+  caras: { label: 'Caras impresas', kind: 'choice', options: ['Una', 'Dos'] },
+  sobre: { label: 'Con sobre', kind: 'yesno' },
+  capacidad: { label: 'Capacidad', kind: 'suggest', seed: ['325 ml', '440 ml'] },
+  lavavajillas: { label: 'Apta para lavavajillas y microondas', kind: 'ynu' },
+  forma: { label: 'Forma del corte', kind: 'suggest', seed: ['Silueta', 'Redonda', 'Rectangular', 'Hoja con varias'] },
+  exterior: { label: 'Aguanta en exterior', kind: 'yesno' },
+  formato: { label: 'Formato del archivo', kind: 'suggest', seed: ['PDF', 'PDF y SVG'] },
+  paginas: { label: 'Páginas', kind: 'number' },
+  idioma: { label: 'Idioma', kind: 'suggest', seed: ['Castellano', 'Catalán', 'Castellano y catalán'] },
+  peso: { label: 'Peso', kind: 'number', unit: 'g' },
+  embalaje: { label: 'Cómo se envía', kind: 'suggest', seed: ['Sobre rígido', 'Tubo', 'Caja'] },
+  cuidados: { label: 'Cuidados', kind: 'text' },
+};
+// Cada tipo de producto, por su código (o «tipo de obra:código» si allí es distinto):
+//   fields   sus casillas, en orden · makes  lo que hacen sus proveedores (Proveedores › Qué hace)
+//   quality  dónde se apunta la calidad del proveedor elegido · sample  se pide una muestra antes de venderlo
+//   single   lo que es de cada pieza y no se copia de un producto a otro
+// Los que no están aquí llevan las casillas de su tipo de obra. Todo se cambia en Ajustes › Productos.
+const f = (id, label, more) => ({ id, label, ...more });
+const TEE = (base) => ({ sample: true, quality: 'prenda', fields: ['proveedor', f('prenda', base), f('material', 'Tejido', { seed: ['Algodón', 'Algodón orgánico', 'Mezcla con poliéster'] }), 'composicion', 'corte', 'colores', 'tallas', f('produccion', 'Estampación', { seed: ['DTG', 'DTFlex', 'Bordado bajo demanda', 'Serigrafía', 'Vinilo', 'Transfer', 'Pintura textil'] }), 'zona', 'tamDibujo', 'lavado',
+  f('tintas', 'Tintas, malla y emulsión', { when: { field: 'produccion', not: OWN_PRINT } }), f('curado', 'Curado (temperatura y tiempo)', { when: { field: 'produccion', not: OWN_PRINT } })] });
+export const PRODUCT_KINDS = {
+  CAM: { ...TEE('Prenda (marca, modelo y gramaje)'), makes: ['Camisetas'] },
+  SUD: { ...TEE('Prenda (marca, modelo y gramaje)'), makes: ['Sudaderas'] },
+  BOL: { sample: true, quality: 'prenda', makes: ['Bolsas de tela'], fields: ['proveedor', f('prenda', 'Bolsa (marca, modelo y gramaje)'), f('material', 'Tejido', { seed: ['Algodón', 'Algodón orgánico', 'Mezcla con poliéster'] }), 'composicion', 'medidas', 'asas', 'colores', f('produccion', 'Estampación', { seed: ['DTG', 'DTFlex', 'Serigrafía', 'Bordado bajo demanda'] }), 'tamDibujo', 'lavado'] },
+  LAM: { sample: true, quality: 'material', makes: ['Láminas'], fields: ['proveedor', f('medidas', 'Tamaño', { seed: ['A5', 'A4', 'A3', '30 × 40 cm', '50 × 70 cm'] }), f('material', 'Papel', { seed: ['Algodón', 'Estucado mate', 'Verjurado', 'Reciclado'] }), 'gramaje', f('produccion', 'Impresión', { seed: ['Giclée', 'Digital', 'Offset', 'Risografía'] }), f('finish', 'Acabado', { seed: ['Mate', 'Satinado', 'Brillo'] }), 'borde', 'marco', 'firmada', 'embalaje', 'peso'] },
+  COL: { sample: true, quality: 'material', makes: ['Láminas'], base: { phase: 'vector', fields: { medidas: 'A3 (29,7 × 42 cm)' } }, fields: ['proveedor', f('medidas', 'Tamaño', { seed: ['A3 (29,7 × 42 cm)', 'A4 (21 × 29,7 cm)'] }), f('material', 'Papel', { seed: ['Offset', 'Dibujo', 'Acuarela', 'Cartulina'] }), 'gramaje', f('produccion', 'Impresión', { seed: ['Digital', 'Offset'] }), 'borde', 'embalaje', 'peso'] },
+  POS: { sample: true, quality: 'material', makes: ['Postales'], fields: ['proveedor', f('medidas', 'Tamaño', { seed: ['A6', '10 × 15 cm', 'Cuadrada, 14 × 14 cm'] }), f('material', 'Papel', { seed: ['Estucado', 'Offset', 'Verjurado', 'Reciclado'] }), 'gramaje', f('finish', 'Acabado', { seed: ['Sin plastificar', 'Mate', 'Brillo'] }), 'caras', 'sobre'] },
+  TAZ: { sample: true, quality: 'material', makes: ['Tazas impresas'], fields: ['proveedor', f('material', 'Taza', { seed: ['Cerámica blanca', 'Metal esmaltado'] }), 'capacidad', 'colores', f('produccion', 'Impresión', { seed: ['Sublimación'] }), 'lavavajillas', 'embalaje', 'peso'] },
+  PEG: { sample: true, quality: 'material', makes: ['Pegatinas'], fields: ['proveedor', f('medidas', 'Tamaño', { seed: ['5 cm', '7,5 cm', '10 cm'] }), f('material', 'Material', { seed: ['Vinilo blanco', 'Vinilo transparente', 'Papel'] }), f('finish', 'Acabado', { seed: ['Mate', 'Brillo'] }), 'forma', 'exterior'] },
+  PDF: { makes: [], fields: ['formato', f('medidas', 'Tamaño al imprimirlo', { seed: ['A4', 'A3'] }), 'paginas', 'idioma'] },
+  'ilustracion:ORI': { makes: [], fields: [f('medidas', 'Medidas'), f('material', 'Papel o soporte', { seed: ['Papel de acuarela', 'Cartulina', 'Lienzo'] }), 'marco', 'firmada', 'certificado', 'embalaje', 'peso'] },
+  'costura:PAP': { makes: [], fields: ['tallas', f('medidas', 'Tamaño'), f('material', 'Papel', { seed: [] }), 'paginas', 'idioma'] },
+};
+export const TYPE_MAKES = { ceramica: ['Arcilla y esmaltes', 'Cerámica por encargo'], talla: ['Madera', 'Tallas de madera'], costura: ['Tejidos e hilos', 'Bordado y costura'], vidriera: ['Vidrio y plomo', 'Vidrieras'], forja: ['Metal', 'Forja'] };
+// En qué cambia un producto (menú «axes») y lo que se ofrece en cada tipo. Se cambia en Ajustes › Productos.
+export const AXES = [['color', 'Color'], ['talla', 'Talla'], ['tamano', 'Tamaño'], ['acabado', 'Acabado'], ['marco', 'Marco'], ['papel', 'Papel'], ['material', 'Material'], ['corte', 'Corte'], ['idioma', 'Idioma']];
+const TALLAS = { id: 'talla', values: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] }, color = (...values) => ({ id: 'color', values }), tamano = (...values) => ({ id: 'tamano', values });
+export const KIND_AXES = {
+  CAM: [color('Blanco', 'Negro', 'Crudo', 'Gris', 'Azul marino', 'Rojo', 'Verde botella'), TALLAS], SUD: [color('Blanco', 'Negro', 'Crudo', 'Gris', 'Azul marino'), TALLAS],
+  BOL: [color('Crudo', 'Blanco', 'Negro')], LAM: [tamano('A5', 'A4', 'A3', '30 × 40 cm', '50 × 70 cm'), { id: 'marco', values: ['Sin marco', 'Con marco'] }, { id: 'papel', values: ['Algodón', 'Estucado mate'] }],
+  COL: [tamano('A3', 'A4'), { id: 'papel', values: ['Dibujo', 'Acuarela'] }], POS: [tamano('A6', '10 × 15 cm')], TAZ: [color('Blanco', 'Negro'), tamano('325 ml', '440 ml')], PEG: [tamano('5 cm', '7,5 cm', '10 cm'), { id: 'acabado', values: ['Mate', 'Brillo'] }],
+  PDF: [tamano('A4', 'A3'), { id: 'idioma', values: ['Castellano', 'Catalán'] }], 'costura:PAP': [TALLAS],
+};
+export const SINGLE_DATA = ['price', 'costMat', 'hours', 'medidas', 'peso'];   // en una pieza única, cada una tiene los suyos

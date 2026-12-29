@@ -10,7 +10,7 @@ let typeFilter = '';
 let query = '';
 
 const COLS = [
-  ['code', 'Código'], ['name', 'Obra'], ['support', 'Variante'], ['state', 'Estado'], ['qty', 'Cant.'],
+  ['code', 'Código'], ['name', 'Obra'], ['support', 'Producto'], ['state', 'Estado'], ['qty', 'Cant.'],
   ['price', 'Precio'], ['cost', 'Costes'], ['margin', 'Margen'], ['pct', '%'], ['scal', 'Escalabilidad'],
 ];
 const scalOrder = (x) => { const i = SCAL_LEVELS.findIndex((y) => y[0] === x); return i < 0 ? 99 : i; };
@@ -44,7 +44,7 @@ const qtyText = (v) => (v.onDemand ? 'bajo demanda' : v.qty === null || v.qty ==
 function exportCsv(list) {
   const n = (x) => (x === null || x === undefined || x === '' ? '' : String(st.round(x)).replace('.', ','));
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const head = ['Código', 'Obra', 'Tipo', 'Autor', 'Soporte', 'Variante', 'Estado', 'Cantidad', 'Precio', 'IVA %', 'Precio sin IVA', 'Material', 'Horas', 'Mano de obra', 'Canal', 'Comisión', 'Envío', 'Reserva', 'Margen', 'Margen %', 'Método', 'Escalabilidad', 'Material (texto)', 'Acabado', 'Ubicación'];
+  const head = ['Código', 'Obra', 'Tipo', 'Autor', 'Producto', 'Versión', 'Estado', 'Cantidad', 'Precio', 'IVA %', 'Precio sin IVA', 'Material', 'Horas', 'Mano de obra', 'Canal', 'Comisión', 'Envío', 'Reserva', 'Margen', 'Margen %', 'Método', 'Escalabilidad', 'Material (texto)', 'Acabado', 'Ubicación'];
   const lines = [head.map(q).join(';')];
   for (const r of list) {
     const ms = st.marginsOf(r.v);
@@ -71,8 +71,8 @@ export function renderNumbers(main) {
   function fill() {
     const l = rows();
     if (!l.length) {
-      box.replaceChildren(h('div', { class: 'empty' }, icon('table'), h('p', {}, st.works().length ? 'Ninguna variante coincide.' : 'Todavía no hay variantes.'),
-        h('p', { class: 'muted' }, 'Las variantes se añaden desde la ficha de cada obra: son las cosas que se venden, con su precio y sus costes.')));
+      box.replaceChildren(h('div', { class: 'empty' }, icon('table'), h('p', {}, st.works().length ? 'Ningún producto coincide.' : 'Todavía no hay productos.'),
+        h('p', { class: 'muted' }, 'Los productos se añaden desde la ficha de cada obra: son lo que se vende, con su precio y sus costes.')));
       return;
     }
     const th = ([k, t]) => h('th', { style: 'cursor:pointer', onclick: () => { if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; } fill(); } }, t, sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '');

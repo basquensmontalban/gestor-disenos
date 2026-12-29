@@ -28,6 +28,8 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
   let origin = D.lastOrigin || 'Digital';
   let sell = entry?.sell || '';
   let serie = false;
+  let prods = [];          // productos que se crean ya con la obra
+  const addProds = (w) => prods.forEach((c) => st.createProduct(w.id, c));
   const urls = new Map();
   const urlOf = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
 
@@ -52,6 +54,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
       // Alta en serie: una obra por foto, con el nombre pendiente.
       for (const f of files) {
         const w = st.createWork({ type: typeId, fields, sell, review: { on: true, note: 'Falta el nombre' } });
+        addProds(w);
         await addPhotos([f], { workId: w.id });
       }
       s.close();
@@ -60,6 +63,7 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
     }
     if (name && type) {
       const w = st.createWork({ name, type: typeId, fields, sell, notes: inboxId ? '' : note });
+      addProds(w);
       if (inboxId) st.resolveInbox(inboxId, w.id);
       await addPhotos(files, { workId: w.id });
       s.close();
@@ -104,8 +108,9 @@ export function quickAdd({ inboxId = null, files: initial = [] } = {}) {
         h('button', { class: 'pth add', onclick: () => pick(true) }, icon('camera'), 'Cámara'),
         h('button', { class: 'pth add', onclick: () => pick(false) }, icon('images'), 'Galería')),
       field('Nombre', nameI),
-      field('Tipo', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), typeId, (v) => { typeId = v; s.refresh(); })),
+      field('Tipo', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), typeId, (v) => { typeId = v; prods = []; s.refresh(); })),
       type?.letterBy ? field('Origen', chips(Object.keys(type.letterBy.map), origin, (v) => { origin = v; }, { allowNone: false }), 'Decide la letra del código: D digital, A acuarela, I otro') : null,
+      type?.supports?.some((x) => !x.hidden) ? field('Qué vais a vender', chips(type.supports.filter((x) => !x.hidden).map((x) => [x.code, x.name]), prods, (v) => { prods = v; relabel(); }, { multi: true }), 'Opcional. Cada producto sale con los datos del último que hicisteis.') : null,
       field('Tienda o personal', chips(SELL, sell, (v) => { sell = v || ''; }), 'Opcional: se puede decidir otro día'),
       entry || note ? field('Texto', noteI) : null,
       files.length > 1 && !inboxId ? toggle('Una obra por foto', serie, 'Alta en serie: para documentar de golpe piezas que ya tenéis', (on) => { serie = on; relabel(); }) : null,

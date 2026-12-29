@@ -27,6 +27,8 @@ export function daysText(x) {
   if (!has(a) && !has(b)) return '';
   return has(a) && has(b) && a !== b ? `${a} a ${b} días` : plural(has(b) ? b : a, 'día', 'días');
 }
+// Si se sabe el envío de ese pedido: el puesto en la ficha, o gratis por llegar al importe.
+export const shipKnown = (x, o) => has(x.ship) || (has(x.freeFrom) && has(o.price) && +o.price >= +x.freeFrom);
 // Lo que cuesta una unidad con IVA y con el envío repartido. Sin precio no hay cuenta.
 export function unitCost(x, o) {
   if (!has(o.price)) return null;
@@ -70,7 +72,7 @@ function openOffer(sid, oid, onChange) {
       const y = st.getSupplier(sid), p = get();
       const c = p && y ? unitCost(y, p) : null;
       result.hidden = c === null;
-      if (c !== null) result.replaceChildren(h('b', {}, `${unitMoney(c)} por unidad`), ` con IVA y ${has(y.ship) || has(y.freeFrom) ? 'envío' : 'sin contar el envío, que no está puesto en la ficha'}`);
+      if (c !== null) result.replaceChildren(h('b', {}, `${unitMoney(c)} por unidad`), ` con IVA y ${shipKnown(y, p) ? 'envío' : 'sin contar el envío, que no está puesto en la ficha'}`);
     };
     fill();
     return [
@@ -104,6 +106,16 @@ function openOffer(sid, oid, onChange) {
   } });
 }
 
+// Casilla de una línea que crece con el texto, para que no se corte.
+function grow(value, { lines, ...props } = {}) {
+  const a = h('textarea', { class: 'inp', rows: 1, style: 'min-height:0;resize:none;overflow:hidden', ...props }, value || '');
+  const fit = () => { a.style.height = 'auto'; if (a.scrollHeight) a.style.height = a.scrollHeight + (a.offsetHeight - a.clientHeight) + 'px'; };
+  a.addEventListener('input', fit);
+  if (!lines) a.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); a.blur(); } });
+  new ResizeObserver(() => { if (a.offsetWidth !== a._w) { a._w = a.offsetWidth; fit(); } }).observe(a);
+  return a;
+}
+
 // ── Ficha de un proveedor ──────────────────────────────────
 export function openSupplier(id, onChange) {
   const upd = (patch, redraw = false) => { st.updateSupplier(id, patch); if (redraw) s.refresh(); };
@@ -117,6 +129,7 @@ export function openSupplier(id, onChange) {
     const x = st.getSupplier(id);
     if (!x) { setTimeout(() => s.close(), 0); return []; }
     const text = (key, props = {}) => { const i = inp({ value: x[key] || '', ...props }); i.addEventListener('change', () => upd({ [key]: i.value.trim() }, !!props.redraw)); return i; };
+    const long = (key, props) => { const i = grow(x[key], props); i.addEventListener('change', () => upd({ [key]: i.value.trim() })); return i; };
     const number = (key, unit, int) => { const i = numInput(comma(x[key])); i.addEventListener('change', () => { const n = num(i.value); upd({ [key]: n === null || isNaN(n) || n < 0 ? null : int ? Math.round(n) : n }); }); return h('div', { class: 'inline' }, i, h('span', { class: 'unit' }, unit)); };
     const name = inp({ value: x.name || '', placeholder: 'Nombre del proveedor' });
     name.addEventListener('change', () => {
@@ -124,9 +137,9 @@ export function openSupplier(id, onChange) {
       const twin = st.supplierByName(n);
       if (twin && twin.id !== id) { toast('Ya hay una ficha con ese nombre', { action: 'Abrirla', ms: 6000, onAction: () => openSupplier(twin.id, onChange) }); name.value = st.getSupplier(id).name; return; }
       const k = st.renameSupplier(id, n);
-      if (k) toast(`Nombre cambiado también en ${plural(k, 'sitio', 'sitios')} (muestras, gastos y variantes)`, { ms: 6000 });
+      if (k) toast(`Nombre cambiado también en ${plural(k, 'sitio', 'sitios')} (muestras, gastos y productos)`, { ms: 6000 });
     });
-    const notes = h('textarea', { class: 'inp', placeholder: 'Cómo hay que enviar los archivos, qué tal contestan, devoluciones…' }, x.notes || '');
+    const notes = grow(x.notes, { rows: 3, lines: true, placeholder: 'Cómo hay que enviar los archivos, qué tal contestan, devoluciones…' });
     notes.addEventListener('change', () => upd({ notes: notes.value.trim() }));
     const web = webUrl(x.web);
     const mail = /^\S+@\S+\.\S+$/.test(x.email || '') ? x.email : '';
@@ -149,13 +162,13 @@ export function openSupplier(id, onChange) {
         const c = unitCost(x, o);
         return h('button', { class: 'row', onclick: () => openOffer(id, o.id, () => s.refresh()) },
           h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, [o.what || 'Sin producto', o.quality, o.size, o.finish].filter(Boolean).join(' · ')),
-            h('div', { class: 'row-sub' }, [has(o.qty) ? `${o.qty} ud.` : '', c === null ? '' : `${unitMoney(c)}/ud. con IVA${has(x.ship) || has(x.freeFrom) ? ' y envío' : ''}`, o.at ? 'visto el ' + day(o.at) : ''].filter(Boolean).join(' · '))),
+            h('div', { class: 'row-sub' }, [has(o.qty) ? `${o.qty} ud.` : '', c === null ? '' : `${unitMoney(c)}/ud. con IVA${shipKnown(x, o) ? ' y envío' : ', sin envío'}`, o.at ? 'visto el ' + day(o.at) : ''].filter(Boolean).join(' · '))),
           h('div', { class: 'row-qty' }, has(o.price) ? h('span', { style: 'font-weight:600;white-space:nowrap' }, st.fmtMoney(o.price)) : badge('Falta el precio', 'warn')));
       })) : h('p', { class: 'hint' }, 'Uno por cada calidad y cantidad: por ejemplo, 100 postales de 350 g mate por 25 €.'),
       h('button', { class: 'btn block', style: 'margin:8px 0 12px', onclick: addOffer }, icon('plus'), 'Añadir un precio'),
       toggle('Sus precios llevan IVA', x.vatIn !== false, 'Si no, se les suma el 21 % para comparar', (on) => upd({ vatIn: on }, true)),
       h('div', { class: 'grid2', style: 'margin-top:10px' }, field('Envío', number('ship', '€')), field('Envío gratis desde', number('freeFrom', '€'))),
-      field('Pedido mínimo', text('minOrder', { placeholder: '25 unidades, 50 €…' })),
+      field('Pedido mínimo', long('minOrder', { placeholder: '25 unidades, 50 €…' })),
 
       h('h3', {}, 'Plazo'),
       h('div', { class: 'grid2' }, field('Tarda, como poco', number('daysMin', 'días', true)), field('Como mucho', number('daysMax', 'días', true))),
@@ -164,7 +177,7 @@ export function openSupplier(id, onChange) {
       h('h3', {}, 'Contacto y enlaces'),
       field('Web', text('web', { type: 'url', inputmode: 'url', placeholder: 'www…', redraw: true })),
       h('div', { class: 'grid2' }, field('Correo', text('email', { type: 'email', inputmode: 'email', redraw: true })), field('Teléfono', text('phone', { type: 'tel', inputmode: 'tel', redraw: true }))),
-      h('div', { class: 'grid2' }, field('Persona de contacto', text('person')), field('Dirección', text('address'))),
+      h('div', { class: 'grid2' }, field('Persona de contacto', text('person')), field('Dirección', long('address'))),
       links.map((l) => {
         const a = inp({ value: l.label || '', placeholder: 'Qué es', 'aria-label': 'Qué es el enlace' }), b = inp({ value: l.url || '', type: 'url', inputmode: 'url', placeholder: 'Dirección', 'aria-label': 'Dirección del enlace' });
         a.addEventListener('change', () => setLink(l.id, { label: a.value.trim() })); b.addEventListener('change', () => setLink(l.id, { url: b.value.trim() }));
@@ -175,14 +188,14 @@ export function openSupplier(id, onChange) {
 
       h('h3', {}, 'Para hacer un pedido'),
       field('Formas de pago', chips(PAY, x.pay || [], (v) => upd({ pay: v }), { multi: true })),
-      field('Cómo quiere los archivos', text('files', { placeholder: 'PDF con 3 mm de sangrado, CMYK, 300 ppp…' })),
-      h('div', { class: 'grid2' }, field('N.º de cliente', text('customerNo')), field('Descuentos', text('discount', { placeholder: 'Código, por volumen…' }))),
-      field('Cambios y devoluciones', text('returns')),
+      field('Cómo quiere los archivos', long('files', { placeholder: 'PDF con 3 mm de sangrado, CMYK, 300 ppp…' })),
+      field('N.º de cliente', text('customerNo')), field('Descuentos', long('discount', { placeholder: 'Código, por volumen…' })),
+      field('Cambios y devoluciones', long('returns')),
 
       h('h3', {}, 'Datos de la empresa'),
       h('div', { class: 'grid2' }, field('Razón social', text('legal')), field('NIF o CIF', text('nif'))),
-      h('div', { class: 'grid2' }, field('Horario', text('hours')), field('Redes sociales', text('social'))),
-      EXTRA.filter((e) => !e.off || x.extra?.[e[0]]).map(([k, label]) => { const i = inp({ value: x.extra?.[k] || '' }); i.addEventListener('change', () => upd({ extra: { ...(st.getSupplier(id).extra || {}), [k]: i.value.trim() } })); return field(label, i); }),
+      h('div', { class: 'grid2' }, field('Horario', long('hours')), field('Redes sociales', text('social'))),
+      EXTRA.filter((e) => !e.off || x.extra?.[e[0]]).map(([k, label]) => { const i = grow(x.extra?.[k]); i.addEventListener('change', () => upd({ extra: { ...(st.getSupplier(id).extra || {}), [k]: i.value.trim() } })); return field(label, i); }),
       h('button', { class: 'linkbtn', onclick: () => openMenu('supExtra') }, 'Añadir otra casilla a las fichas'),
 
       h('h3', {}, 'Qué tal es'),
@@ -240,7 +253,7 @@ function compare(list) {
     h('div', { class: 'scrollx' }, h('table', { class: 'wt' },
       h('thead', {}, h('tr', {}, ['Proveedor', 'Por unidad', 'Calidad', 'Cant.', 'Precio', 'Plazo'].map((t) => h('th', {}, t)))),
       h('tbody', {}, rows.map((r) => h('tr', { onclick: () => openSupplier(r.x.id, () => nav.rerender()) },
-        h('td', {}, h('b', {}, r.x.name || 'Sin nombre')), h('td', { style: 'text-align:right' }, h('b', {}, unitMoney(r.c)), has(r.x.ship) || has(r.x.freeFrom) ? null : h('small', { class: 'muted' }, ' + envío')), h('td', {}, [r.o.quality, r.o.size, r.o.finish].filter(Boolean).join(' · ')), h('td', { style: 'text-align:right' }, String(r.o.qty || 1)),
+        h('td', {}, h('b', {}, r.x.name || 'Sin nombre')), h('td', { style: 'text-align:right' }, h('b', {}, unitMoney(r.c)), shipKnown(r.x, r.o) ? null : h('small', { class: 'muted' }, ' + envío')), h('td', {}, [r.o.quality, r.o.size, r.o.finish].filter(Boolean).join(' · ')), h('td', { style: 'text-align:right' }, String(r.o.qty || 1)),
         h('td', { style: 'text-align:right' }, st.fmtMoney(r.o.price)), h('td', {}, daysText(r.x))))))),
     h('p', { class: 'hint' }, '«Por unidad» lleva IVA y la parte del envío. No salen los descartados.'));
 }
@@ -266,15 +279,16 @@ export function renderSuppliers(main) {
   }
   const loose = st.looseSuppliers();
   main.replaceChildren(...[
-    h('div', { class: 'bar' },
-      h('button', { class: 'btn primary', style: 'flex:1', onclick: () => newSupplier() }, icon('plus'), 'Nuevo proveedor'),
+    h('div', { class: 'bar', style: 'flex-wrap:wrap' },
+      h('button', { class: 'btn primary', style: 'flex:1;white-space:nowrap;padding-inline:10px', onclick: () => newSupplier() }, icon('plus'), 'Nuevo proveedor'),
+      h('button', { class: 'btn', onclick: async () => (await import('./settings.js')).importAny() }, 'Cargar'),
       h('button', { class: 'icon-btn', title: 'Guardar como CSV', 'aria-label': 'Guardar como CSV', disabled: !all.length, onclick: () => { download(`proveedores-${st.ymd()}.csv`, suppliersCsv(), 'text/csv;charset=utf-8'); toast('CSV guardado'); } }, icon('download'))),
     all.length > 5 || query ? h('div', { class: 'bar', style: 'margin-top:10px' }, h('div', { class: 'search' }, icon('search'), q)) : null,
     makes.length ? h('div', { class: 'chips' }, ['', ...makes].map((m) => h('button', { class: 'chip' + (what === m ? ' on' : ''), onclick: () => { what = m; qty = ''; nav.rerender(); } }, m || 'Todos', h('span', { class: 'n' }, String(m ? all.filter((x) => makesOf(x).includes(m)).length : all.length))))) : null,
     !all.length ? h('div', { class: 'empty' }, icon('truck'), h('p', {}, h('b', {}, 'Todavía no hay proveedores.')),
       h('p', {}, 'Cada ficha guarda qué hace, sus precios por calidad y cantidad, lo que tarda, los enlaces y el contacto. Con dos o más, se comparan los precios de un mismo producto.')) : null,
     box,
-    loose.length ? h('section', { class: 'card', style: 'margin-top:14px' }, h('h3', {}, 'Sin ficha todavía'), h('p', { class: 'muted' }, 'Ya los habéis escrito en muestras, gastos o variantes. Tocad uno para crear su ficha.'),
+    loose.length ? h('section', { class: 'card', style: 'margin-top:14px' }, h('h3', {}, 'Sin ficha todavía'), h('p', { class: 'muted' }, 'Ya los habéis escrito en muestras, gastos o productos. Tocad uno para crear su ficha.'),
       h('div', { class: 'chips' }, loose.slice(0, 12).map((n) => h('button', { class: 'chip', onclick: () => newSupplier(n) }, icon('plus'), n)))) : null,
   ].filter(Boolean));
   fill();

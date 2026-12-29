@@ -2,10 +2,12 @@
 // Reglas: solo fichas nuevas; nunca se sobrescribe nada; lo que completa una ficha existente es un «añadido»
 // que solo rellena lo vacío; todo llega con su origen y la marca «importado» hasta que lo reviséis.
 import * as st from './store.js';
-import { DESTS, SELL, VARIANT_STATES } from './types.js';
+import { DESTS, SELL, VARIANT_STATES, SUPPLIER_STATES, SUPPLIER_PAY } from './types.js';
+import { menuItems } from './menus.js';
 import { h, icon, badge, toggle, toast, openSheet, nav } from './ui.js';
 
 export const WORKS_KIND = 'works';
+export const SUPPLIERS_KIND = 'suppliers';
 const TEXT_KEYS = ['descInt', 'descEs', 'descCa', 'next', 'collection'];
 const LIST_KEYS = ['themes', 'styles'];
 const n = (x) => st.norm(x);
@@ -92,17 +94,17 @@ export function planImport(json) {
     const variants = [];
     for (const rv of [].concat(raw?.variants || [])) {
       const sup = (type?.supports || []).find((s) => n(s.code) === n(rv?.support) || n(s.name) === n(rv?.support));
-      if (rv?.support && !sup) doubts.push(`Variante «${rv.support}»: no es un soporte de ${type?.name || 'este tipo'}.`);
+      if (rv?.support && !sup) doubts.push(`Producto «${rv.support}»: no es un tipo de producto de ${type?.name || 'este tipo'}.`);
       const v = { support: sup?.code || null, patch: {}, fields: {} };
       if (str(rv?.label)) v.patch.label = str(rv.label);
-      for (const k of ['price', 'costMat', 'hours', 'qty']) if (rv?.[k] !== undefined && rv?.[k] !== null && rv?.[k] !== '') { const x = num(rv[k]); if (isNaN(x)) doubts.push(`Variante ${sup?.name || ''}: «${k}» no es un número.`); else v.patch[k] = x; }
+      for (const k of ['price', 'costMat', 'hours', 'qty']) if (rv?.[k] !== undefined && rv?.[k] !== null && rv?.[k] !== '') { const x = num(rv[k]); if (isNaN(x)) doubts.push(`Producto ${sup?.name || ''}: «${k}» no es un número.`); else v.patch[k] = x; }
       if (rv?.vat !== undefined) { const x = num(rv.vat); if ([21, 10, 4, 0].includes(x)) v.patch.vat = x; else doubts.push(`IVA «${rv.vat}»: debe ser 21, 10, 4 o 0.`); }
       for (const k of ['material', 'finish', 'location']) if (str(rv?.[k])) { v.patch[k] = str(rv[k]); if (k === 'material') noteNew('material', v.patch[k]); }
-      if (rv?.state) { const s = VARIANT_STATES.find((x) => n(x[0]) === n(rv.state) || n(x[1]) === n(rv.state)); if (s) v.patch.state = s[0]; else doubts.push(`Estado de variante «${rv.state}» no existe.`); }
+      if (rv?.state) { const s = VARIANT_STATES.find((x) => n(x[0]) === n(rv.state) || n(x[1]) === n(rv.state)); if (s) v.patch.state = s[0]; else doubts.push(`Estado de producto «${rv.state}» no existe.`); }
       if (rv?.channels) { const chs = [].concat(rv.channels).map((c) => (st.S.settings.channels || []).find((x) => n(x) === n(c))).filter(Boolean); v.patch.channels = chs; }
       for (const [k, val] of Object.entries(rv?.fields || {})) {
-        const def = (type?.variantFields || []).find((f) => f.id === k || n(f.label) === n(k));
-        if (!def) { doubts.push(`Variante: el campo «${k}» no existe; no se importa.`); continue; }
+        const def = (type?.variantFields || []).find((f) => f.id === k || n(f.label) === n(k)) || st.kindOf(type, sup?.code).fields.find((f) => !f.core && (f.id === k || n(f.label) === n(k)));
+        if (!def) { doubts.push(`Producto: el campo «${k}» no existe; no se importa.`); continue; }
         const r = fitField(def, val);
         if (r.value !== undefined) v.fields[def.id] = r.value;
         if (r.doubt) doubts.push(r.doubt);
@@ -185,7 +187,7 @@ export function reviewImport(json) {
       h('p', { class: 'muted' }, `Origen: ${plan.origin}. Nada de lo que ya tenéis se sobrescribe. Las fichas nuevas llegan marcadas «importado» para revisarlas.`),
       plan.creates.length ? [h('h3', {}, `Fichas nuevas (${plan.creates.length})`), plan.creates.map((c) => {
         const t = st.getType(c.work.type);
-        const facts = [t?.name || 'sin tipo', st.personNames(c.work.authors), c.work.state, c.work.date, (c.work.themes || []).join(', '), c.variants.length ? `${c.variants.length} variante${c.variants.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+        const facts = [t?.name || 'sin tipo', st.personNames(c.work.authors), c.work.state, c.work.date, (c.work.themes || []).join(', '), c.variants.length ? `${c.variants.length} producto${c.variants.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
         return h('div', { class: 'imp' + (c.on ? '' : ' off') },
           toggle(c.tag, c.on, facts, (on) => { c.on = on; s.refresh(); }),
           c.dup ? h('p', { class: 'imp-warn' }, `Ya hay una obra con este nombre (${c.dup}). Desmarcada para no duplicarla.`) : null,
@@ -204,6 +206,142 @@ export function reviewImport(json) {
         toast(`${r.made} ficha${r.made === 1 ? '' : 's'} nueva${r.made === 1 ? '' : 's'}${r.added ? ` y ${r.added} añadido${r.added === 1 ? '' : 's'}` : ''}. Están en «Revisar».`, { ms: 6000 });
         nav.setTab?.('works');
       } }, chosen ? `Importar ${chosen === 1 ? '1 cosa' : chosen + ' cosas'}` : 'No hay nada marcado'),
+    ];
+  });
+}
+
+// ── Proveedores ────────────────────────────────────────────
+// { app, kind: 'suppliers', origin, extraFields: ['Nombre de la casilla'], suppliers: [{ …claves de addSupplier, extra: { casilla: texto }, doubts: [] }] }
+// Un proveedor que ya tiene ficha (mismo nombre) solo se completa: lo vacío, los precios y los enlaces que no estén.
+const SUP_TEXT = { web: 'Web', email: 'Correo', phone: 'Teléfono', person: 'Contacto', address: 'Dirección', legal: 'Razón social', nif: 'NIF', customerNo: 'N.º de cliente', social: 'Redes', hours: 'Horario', minOrder: 'Pedido mínimo', discount: 'Descuentos', files: 'Archivos', returns: 'Devoluciones', notes: 'Notas' };
+const SUP_NUM = { ship: 'Envío (€)', freeFrom: 'Envío gratis desde (€)', daysMin: 'Días, como poco', daysMax: 'Días, como mucho' };
+const VAT = 1.21;
+const list = (x) => (Array.isArray(x) ? x : x === null || x === undefined || x === '' ? [] : [x]);
+const link = (x) => { try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(str(x)) ? str(x) : 'https://' + str(x)); return str(x) && /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; } };
+const pairId = (pairs, x) => pairs.find((p) => n(p[0]) === n(x) || n(p[1]) === n(x))?.[0];
+const offerKey = (o) => [o.what, o.quality, o.size, o.finish, o.qty || 1].map(n).join('|');
+const empty = (x) => x === null || x === undefined || x === '' || (Array.isArray(x) && !x.length);
+
+export function planSuppliers(json) {
+  const plan = { origin: str(json?.origin) || 'importado ' + st.ymd(), items: [], doubts: list(json?.doubts).map(str).filter(Boolean), error: '' };
+  if (json?.app !== 'gestor-disenos' || json.kind !== SUPPLIERS_KIND || !Array.isArray(json.suppliers) || !json.suppliers.length) { plan.error = 'El archivo no trae ningún proveedor.'; return plan; }
+  const words = st.wordItems('makes').map((x) => x.label);
+  const word = (x) => words.find((y) => n(y) === n(x)) || str(x);
+  const seen = new Set();
+  json.suppliers.forEach((raw, i) => {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    const name = str(raw.name), doubts = list(raw.doubts).map(str).filter(Boolean), bad = [], data = { name };
+    for (const k in SUP_TEXT) if (str(raw[k])) data[k] = str(raw[k]);
+    const number = (x, label, int) => { const v = num(x); if (v === null) return null; if (isNaN(v) || v < 0) { bad.push(`${label}: «${str(x)}» no es un número`); return null; } return int ? Math.round(v) : v; };
+    for (const k in SUP_NUM) { const v = number(raw[k], SUP_NUM[k], k.startsWith('days')); if (v !== null) data[k] = v; }
+    data.makes = uniqIds(list(raw.makes).map(word).filter(Boolean));
+    if (raw.state) { const s = pairId(SUPPLIER_STATES, raw.state); if (s) data.state = s; else bad.push(`Situación «${raw.state}»: no está en vuestra lista`); }
+    data.pay = uniqIds(list(raw.pay).map((p) => { const id = pairId(SUPPLIER_PAY, p); if (!id) bad.push(`Forma de pago «${str(p)}»: no está en vuestra lista`); return id; }).filter(Boolean));
+    data.vatIn = raw.vatIn !== false;
+    data.offers = list(raw.offers).filter((o) => o && typeof o === 'object').map((o) => ({ what: word(o.what), quality: str(o.quality), size: str(o.size), finish: str(o.finish), qty: number(o.qty, 'Cantidad', true), price: number(o.price, `Precio de ${str(o.what)}`), url: link(o.url), at: /^\d{4}-\d\d-\d\d$/.test(str(o.at)) && DATE_RE.test(str(o.at)) ? str(o.at) : '', notes: str(o.notes) }));
+    data.links = list(raw.links).map((l) => ({ label: str(l?.label), url: link(l?.url) })).filter((l) => l.url);
+    data.extra = Object.fromEntries(Object.entries(raw.extra && typeof raw.extra === 'object' ? raw.extra : {}).map(([k, v]) => [str(k), list(v).map(str).join(', ')]).filter(([k, v]) => k && v));
+    doubts.push(...bad);
+    const cur = st.supplierByName(name), item = { data, doubts, id: cur?.id || null, tag: name || `Proveedor ${i + 1} (sin nombre)`, on: !!name };
+    if (seen.has(n(name))) { item.on = false; item.warn = 'Está repetido en el archivo.'; }
+    if (!name) item.warn = 'No tiene nombre: no se puede cargar.';
+    seen.add(n(name));
+    if (cur) Object.assign(item, fillSupplier(cur, item)), item.on = item.on && item.adds.length > 0;
+    plan.items.push(item);
+  });
+  plan.fields = uniqIds([...list(json.extraFields).map(str), ...plan.items.flatMap((x) => Object.keys(x.data.extra))].filter(Boolean)).filter((f, i, l) => !extraId(f) && l.findIndex((x) => n(x) === n(f)) === i);
+  return plan;
+}
+const extraId = (label) => menuItems('supExtra', st.S.settings.menus).find((x) => n(x.label) === n(label))?.id;
+const doubtText = (d) => (d.length ? 'Por comprobar: ' + d.join(' · ') : '');
+
+// Lo que se le puede añadir a una ficha que ya existe, sin cambiar nada de lo escrito.
+function fillSupplier(cur, { data, doubts }) {
+  const patch = {}, adds = [], skipped = [];
+  for (const [k, label] of Object.entries({ ...SUP_TEXT, ...SUP_NUM })) {
+    if (empty(data[k])) continue;
+    if (empty(cur[k])) { patch[k] = data[k]; adds.push(`${label}: ${data[k]}`); } else if (k !== 'notes' && str(cur[k]) !== str(data[k])) skipped.push(`${label}: ya tiene «${cur[k]}»; no se cambia por «${data[k]}»`);
+  }
+  if (data.state && !cur.state) patch.state = data.state;
+  const makes = data.makes.filter((m) => !(cur.makes || []).some((y) => n(y) === n(m)));
+  if (makes.length) { patch.makes = [...(cur.makes || []), ...makes]; adds.push('Qué hace: ' + makes.join(', ')); }
+  if (data.pay.length && empty(cur.pay)) { patch.pay = data.pay; adds.push('Formas de pago'); }
+  const old = new Map((cur.offers || []).map((o) => [offerKey(o), o]));
+  // Todos los precios de una ficha van igual, con IVA o sin él: los del archivo se pasan a como están los vuestros.
+  const conv = cur.offers?.length && (cur.vatIn !== false) !== data.vatIn;
+  const all = conv ? data.offers.map((o) => ({ ...o, price: o.price === null ? null : Math.round(o.price * (data.vatIn ? 1 / VAT : VAT) * 100) / 100 })) : data.offers;
+  const offers = all.filter((o) => { const same = old.get(offerKey(o)); if (same && !empty(o.price) && +same.price !== o.price) skipped.push(`${o.what} ${o.quality}: ya hay un precio puesto (${same.price ?? 'vacío'}); el del archivo es ${o.price}`); return !same; });
+  if (offers.length) {
+    if (!cur.offers?.length) patch.vatIn = data.vatIn;
+    if (conv) skipped.push(`Sus precios se cargan ${data.vatIn ? 'sin' : 'con'} IVA, como los que ya tiene la ficha`);
+    patch.offers = offers; adds.push(offers.length === 1 ? '1 precio' : `${offers.length} precios`);
+  }
+  const links = data.links.filter((l) => !(cur.links || []).some((y) => link(y.url) === l.url));
+  if (links.length) { patch.links = links; adds.push(links.length === 1 ? '1 enlace' : `${links.length} enlaces`); }
+  const extra = Object.entries(data.extra).filter(([k]) => empty(cur.extra?.[extraId(k)]));
+  if (extra.length) { patch.extra = Object.fromEntries(extra); adds.push(...extra.map(([k, v]) => `${k}: ${v}`)); }
+  const note = doubtText(doubts);
+  if (note && adds.length && !str(cur.notes).includes(note)) patch.addNote = note;
+  return { patch, adds, skipped };
+}
+
+// Carga lo marcado. Devuelve cuántos se han creado y completado, y cómo deshacerlo.
+export function applySuppliers(plan) {
+  const on = plan.items.filter((x) => x.on && x.data.name), used = new Set(on.flatMap((x) => Object.keys(x.data.extra).map(n)));
+  const items = menuItems('supExtra', st.S.settings.menus);
+  const fresh = plan.fields.filter((f) => used.has(n(f)) && !extraId(f)).map((label) => ({ id: 'c-' + n(label).replace(/[^a-z0-9]+/g, '-').slice(0, 40), label }));
+  if (fresh.length) st.putMenu('supExtra', [...items, ...fresh.filter((x, i) => !items.some((y) => y.id === x.id) && fresh.findIndex((y) => y.id === x.id) === i)]);
+  const ids = (x) => x.map((y) => ({ id: st.uid(), ...y }));
+  const extra = (x) => Object.fromEntries(Object.entries(x || {}).map(([k, v]) => [extraId(k), v]).filter(([k]) => k));
+  const made = [], before = [];
+  for (const it of on) {
+    const cur = it.id ? st.getSupplier(it.id) : st.supplierByName(it.data.name);
+    if (!cur) {
+      made.push(st.addSupplier({ ...it.data, state: it.data.state || (SUPPLIER_STATES.some((x) => x[0] === 'mirar') ? 'mirar' : ''), offers: ids(it.data.offers), links: ids(it.data.links), extra: extra(it.data.extra), notes: [it.data.notes, doubtText(it.doubts)].filter(Boolean).join('\n\n') }).id);
+      continue;
+    }
+    const { patch: { addNote, ...p }, adds } = fillSupplier(cur, it);
+    if (!adds.length) continue;
+    before.push(st.clone(cur));
+    if (p.offers) p.offers = [...(cur.offers || []), ...ids(p.offers)];
+    if (p.links) p.links = [...(cur.links || []), ...ids(p.links)];
+    if (p.extra) p.extra = { ...(cur.extra || {}), ...extra(p.extra) };
+    if (addNote) p.notes = [p.notes || cur.notes, addNote].filter(Boolean).join('\n\n');
+    st.updateSupplier(cur.id, p);
+  }
+  return { made: made.length, filled: before.length, undo: () => { made.forEach((id) => st.deleteSupplier(id)); before.forEach((x) => st.restoreSupplier(x)); } };
+}
+
+export function reviewSuppliers(json) {
+  const plan = planSuppliers(json);
+  const pl = (k, a, b) => `${k} ${k === 1 ? a : b}`;
+  const s = openSheet('Cargar proveedores', () => {
+    if (plan.error) return h('div', { class: 'note-box' }, plan.error);
+    const ok = plan.items.filter((x) => x.on && x.data.name).length;
+    const card = (x) => {
+      const d = x.data;
+      const facts = x.id ? 'Solo se añade lo que falta' : [d.makes.join(', '), d.offers.length ? pl(d.offers.length, 'producto', 'productos') + (d.offers.some((o) => o.price === null) ? ` (${d.offers.filter((o) => o.price === null).length} sin precio)` : '') : 'sin precios', d.links.length ? pl(d.links.length, 'enlace', 'enlaces') : ''].filter(Boolean).join(' · ');
+      const lines = x.id ? x.adds : [...Object.entries({ ...SUP_TEXT, ...SUP_NUM }).filter(([k]) => !empty(d[k])).map(([k, l]) => `${l}: ${d[k]}`), ...d.offers.map((o) => [[o.what, o.quality, o.size, o.finish].filter(Boolean).join(' '), o.qty ? `${o.qty} ud.` : '', o.price === null ? 'sin precio' : `${st.fmtMoney(o.price)}${d.vatIn ? '' : ' sin IVA'}`, o.notes].filter(Boolean).join(' · ')), ...Object.entries(d.extra).map(([k, v]) => `${k}: ${v}`)];
+      return h('div', { class: 'imp' + (x.on ? '' : ' off') },
+        toggle(x.tag, x.on, facts, (on) => { x.on = on && !!d.name; s.refresh(); }),
+        x.warn ? h('p', { class: 'imp-warn' }, x.warn) : x.id && !x.adds.length ? h('p', { class: 'imp-sub' }, 'Ya lo tiene todo.') : null,
+        lines.length ? h('details', { class: 'imp-sub', open: !!x.open, ontoggle: (e) => { x.open = e.target.open; } }, h('summary', {}, x.id ? `Qué se añade (${lines.length})` : 'Ver sus datos'), h('ul', {}, lines.map((l) => h('li', {}, l)))) : null,
+        x.skipped?.length ? h('ul', { class: 'imp-doubts' }, x.skipped.map((l) => h('li', {}, l))) : null,
+        x.doubts.length ? h('ul', { class: 'imp-doubts' }, x.doubts.map((l) => h('li', {}, l))) : null);
+    };
+    const news = plan.items.filter((x) => !x.id), olds = plan.items.filter((x) => x.id);
+    return [
+      h('p', { class: 'muted' }, `Origen: ${plan.origin}. No se cambia nada de lo que ya tenéis escrito. Lo que está por comprobar queda apuntado en las notas de cada ficha.`),
+      news.length ? [h('h3', {}, `Fichas nuevas (${news.length})`), news.map(card)] : null,
+      olds.length ? [h('h3', {}, `Ya tienen ficha (${olds.length})`), olds.map(card)] : null,
+      plan.fields.length ? [h('h3', {}, 'Casillas nuevas en las fichas'), h('p', { class: 'muted' }, plan.fields.join(' · '))] : null,
+      plan.doubts.length ? [h('h3', {}, 'Dudas'), h('ul', { class: 'imp-doubts' }, plan.doubts.map((d) => h('li', {}, d)))] : null,
+      h('button', { class: 'btn block primary', disabled: !ok, onclick: () => {
+        const r = applySuppliers(plan);
+        s.close();
+        nav.setTab?.('sup');
+        toast([r.made ? pl(r.made, 'proveedor nuevo', 'proveedores nuevos') : '', r.filled ? pl(r.filled, 'ficha completada', 'fichas completadas') : ''].filter(Boolean).join(' y ') || 'No había nada que añadir', { ms: 9000, ...(r.made || r.filled ? { action: 'Deshacer', onAction: () => { r.undo(); nav.rerender(); } } : {}) });
+      } }, ok ? `Cargar ${pl(ok, 'proveedor', 'proveedores')}` : 'No hay nada marcado'),
     ];
   });
 }

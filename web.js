@@ -4,7 +4,7 @@
 import * as st from './store.js';
 import * as g from './google.js';
 import { CSS, BOLA, PIE, PAGES } from './site-pages.js';
-import { shopVariants, shopOf, product, checkShop, shopSheet, sectionName } from './shop.js';
+import { shopVariants, shopOf, product, checkShop, shopSheet, sectionName, shopPhotos } from './shop.js';
 import { addPhotos } from './files.js';
 import { h, icon, field, select, toggle, toast, openSheet, sheets, pickFiles, fmtDateTime, setKids } from './ui.js';
 
@@ -47,7 +47,7 @@ export function renderWeb(main) {
       h('button', { class: 'btn block primary', onclick: () => openSite('inicio') }, icon('image'), 'Abrir la web')),
     h('div', { class: 'card' }, h('h2', {}, 'Páginas'), MENU.map(([id, name]) => row(id, name)), row('pie', 'Pie de página')),
     h('div', { class: 'card' }, h('h2', {}, 'Productos'),
-      h('p', {}, vs.length ? `${count(vs.length, 'producto marcado', 'productos marcados')} para la web, ${vs.filter((v) => !checkShop(v).need.length).length} con lo imprescindible.` : 'Todavía no hay ninguno. En la ficha de una variante, marcad «Vender en la web».'),
+      h('p', {}, vs.length ? `${count(vs.length, 'producto marcado', 'productos marcados')} para la web, ${vs.filter((v) => !checkShop(v).need.length).length} con lo imprescindible.` : 'Todavía no hay ninguno. En la ficha de un producto, marcad «Vender en la web».'),
       h('button', { class: 'btn small', onclick: shopSheet }, icon('link'), 'Enviar a la tienda o traer datos')));
 }
 
@@ -151,7 +151,7 @@ export function openSite(first = 'inicio') {
       h('span', { style: 'flex:1' }),
       h('button', { class: 'btn small', onclick: () => listSheet(code ? 'inicio' : page, () => draw(true)) }, 'Lista'));
   }
-  const go = (p, c = null) => { page = p; code = c; draw(); win().scrollTo(0, 0); };
+  const go = (p, c = null, at = '') => { page = p; code = c; draw(); win().scrollTo(0, 0); if (at) doc().getElementById(at)?.scrollIntoView(); };
 
   // Tarjeta de un producto.
   function card(d, v) {
@@ -159,27 +159,52 @@ export function openSite(first = 'inicio') {
     a.href = '#'; a.dataset.p = v.id; a.style.cssText = 'color:inherit;text-decoration:none;display:block';
     const ph = d.createElement('div'); ph.className = 'papel';
     ph.style.cssText = 'width:100%;aspect-ratio:1;background-color:#d3dac6;border-radius:16px 9px 20px 11px/10px 18px 9px 16px;overflow:hidden;display:grid;place-items:center';
-    const cover = st.photosOf(v.workId).length ? st.coverOf(st.getWork(v.workId)) : null;
+    const cover = shopPhotos(v)[0] || null;
     if (cover) g.thumbURL(cover).then((u) => { if (u) { const i = d.createElement('img'); i.src = u; i.alt = ''; i.style.cssText = 'width:100%;height:100%;object-fit:cover'; ph.replaceChildren(i); } }); else ph.textContent = 'Sin foto';
     const t = d.createElement('h3'); t.style.cssText = 'margin:12px 0 0;font-size:20px;font-weight:700'; t.textContent = p.titulo;
     const s = d.createElement('p'); s.style.cssText = 'margin:0;color:#65574a';
-    s.textContent = [p.edicionLimitada ? 'Edición limitada' : p.material, st.fmtMoney(p.precio) || 'Sin precio', !p.bajoDemanda && p.existencias < 1 ? 'Agotado' : ''].filter(Boolean).join(', ');
+    s.textContent = [p.edicionLimitada ? 'Edición limitada' : p.material, st.fmtMoney(p.variantes?.length ? Math.min(...p.variantes.map((x) => x.precio ?? p.precio)) : p.precio) ? (new Set((p.variantes || []).map((x) => x.precio)).size > 1 ? 'desde ' : '') + st.fmtMoney(p.variantes?.length ? Math.min(...p.variantes.map((x) => x.precio ?? p.precio)) : p.precio) : 'Sin precio', !p.bajoDemanda && p.existencias < 1 ? 'Agotado' : ''].filter(Boolean).join(', ');
     a.append(ph, t, s);
     return a;
+  }
+  // Elegir talla, color…: cambia el precio, y al tocar un color salen primero sus fotos.
+  function chooser(d, v, p, { price, gal, pics }) {
+    const box = d.createElement('div'), axes = st.axesOf(v), combos = st.combosOf(v), pickd = [...combos[0].vals];
+    box.style.cssText = 'display:grid;gap:12px';
+    const paint = (i = -1) => {
+      let c = combos.find((x) => x.vals.every((y, j) => y === pickd[j]));
+      if (!c) { c = combos.find((x) => x.vals[i] === pickd[i]) || combos[0]; pickd.splice(0, pickd.length, ...c.vals); }
+      const one = p.variantes[combos.indexOf(c)];
+      price.textContent = `${st.fmtMoney(one.precio) || 'Sin precio'}${one.existencias === 0 ? ' · agotado' : ''}`;
+      const mine = new Set(st.photosOfCombo(v, c).map((f) => f.val).filter(Boolean));
+      if (mine.size) gal.append(...[...pics].sort((a, b) => mine.has(b.dataset.val) - mine.has(a.dataset.val)));
+      box.querySelectorAll('button').forEach((b) => { const on = pickd.includes(b.dataset.opt); b.setAttribute('aria-pressed', on); b.style.background = on ? '#33291f' : 'none'; b.style.color = on ? '#fbf8f1' : '#33291f'; });
+    };
+    axes.forEach((a, i) => {
+      const row = d.createElement('div'), t = d.createElement('strong');
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center'; t.textContent = st.axisName(a.id) + ':'; row.append(t);
+      a.values.filter((x) => combos.some((c) => c.vals[i] === st.vid(a, x))).forEach((x) => { const b = d.createElement('button'); b.type = 'button'; b.textContent = x.name; b.dataset.opt = st.vid(a, x); b.style.cssText = 'font:inherit;border:2px solid #33291f;border-radius:8px;padding:6px 14px;cursor:pointer'; b.addEventListener('click', () => { pickd[i] = b.dataset.opt; paint(i); }); row.append(b); });
+      box.append(row);
+    });
+    paint();
+    return box;
   }
   function productPage(d, v) {
     const p = product(v), w = st.getWork(v.workId), root = d.createElement('section');
     root.style.cssText = 'max-width:1240px;margin:0 auto;padding:40px 20px 72px;box-sizing:border-box;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:40px;align-items:start';
     const el2 = (tag, css, text) => { const e = d.createElement(tag); e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
     const gal = el2('div', 'display:grid;gap:12px'), info = el2('div', 'display:grid;gap:14px;justify-items:start');
-    const photos = st.photosOf(w.id).filter((f) => f.tag !== 'proceso'), cover = st.coverOf(w)?.id;
-    photos.sort((a, b) => (b.id === cover) - (a.id === cover)).slice(0, 10).forEach((f) => { const i = el2('img', 'width:100%;border-radius:16px 9px 20px 11px;display:block;background:#d3dac6;min-height:160px'); i.alt = ''; bigUrl(f).then((u) => { if (u) i.src = u; }); gal.append(i); });
+    const photos = shopPhotos(v);
+    const pics = [];
+    photos.forEach((f) => { const i = el2('img', 'width:100%;border-radius:16px 9px 20px 11px;display:block;background:#d3dac6;min-height:160px'); i.alt = ''; bigUrl(f).then((u) => { if (u) i.src = u; }); i.dataset.val = f.val || ''; pics.push(i); gal.append(i); });
     if (!photos.length) gal.append(el2('div', 'aspect-ratio:1;background:#d3dac6;border-radius:16px 9px 20px 11px;display:grid;place-items:center', 'Sin foto'));
     info.append(el2('div', 'color:#65574a', sectionName(p.seccion) || 'Sin sección'), el2('h1', 'margin:0;font:700 44px/1.05 Alegreya,serif', p.titulo));
     if (p.edicionLimitada) info.append(el2('strong', 'color:#a4573a', p.piezasEdicion ? `Edición limitada a ${p.piezasEdicion} piezas` : 'Edición limitada'));
-    info.append(el2('div', 'font:700 30px Alegreya,serif', st.fmtMoney(p.precio) || 'Sin precio'));
+    const price = el2('div', 'font:700 30px Alegreya,serif', st.fmtMoney(p.precio) || 'Sin precio');
+    info.append(price);
+    if (p.variantes?.length) info.append(chooser(d, v, p, { price, gal, pics }));
     info.append(el2('p', 'margin:0;white-space:pre-line', (lang === 'ca' && p.descripcion.ca) || p.descripcion.es || 'Falta la descripción.'));
-    for (const [k, x] of [['Medidas', p.medidas], ['Material', p.material], ['Acabado', p.acabado], ['Composición', p.composicion], ['Tallas', p.tallas], ['Colores', p.colores], ['Cuidados', p.cuidados]]) if (x) { const r = el2('div', ''); r.append(el2('strong', '', k + ': '), d.createTextNode(String(x))); info.append(r); }
+    for (const [k, x] of [['Medidas', p.medidas], ['Material', p.material], ['Acabado', p.acabado], ['Composición', p.composicion], ['Tallas', p.opciones ? '' : p.tallas], ['Colores', p.opciones ? '' : p.colores], ['Cuidados', p.cuidados]]) if (x) { const r = el2('div', ''); r.append(el2('strong', '', k + ': '), d.createTextNode(String(x))); info.append(r); }
     const out = !p.bajoDemanda && p.existencias < 1, b = el2('button', 'font:inherit;font-weight:700;background:#33291f;color:#fbf8f1;border:0;border-radius:9px 19px 11px 17px;padding:14px 26px;cursor:pointer', out ? 'Agotado' : 'Añadir a la cesta');
     b.disabled = out; b.dataset.aviso = '';
     const m = el2('p', 'margin:0;font-weight:700', 'Vista privada: aquí no se envía ni se compra nada.'); m.dataset.msg = ''; m.hidden = true;
@@ -267,7 +292,7 @@ export function openSite(first = 'inicio') {
     if (edit && (x = at('[data-f]'))) return editPhoto(x.dataset.f, x.dataset.l, again);
     if (edit && (x = at('[data-t]'))) return editText(x.dataset.t, again);
     if ((x = at('[data-p]'))) return go(page, x.dataset.p);
-    if ((x = at('[data-go]'))) return go(x.dataset.go);
+    if ((x = at('[data-go]'))) return go(x.dataset.go, null, x.dataset.ancla);
     if ((x = at('[data-ir]'))) return doc().getElementById(x.dataset.ir)?.scrollIntoView({ behavior: 'smooth' });
     if ((x = at('[data-filtro]'))) return filter(x.dataset.filtro);
     if ((x = at('[data-pack]'))) return balls(+x.dataset.pack);

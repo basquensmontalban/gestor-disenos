@@ -5,13 +5,13 @@
 import * as st from './store.js';
 import { kvGet, kvSet, blobGet, blobSet, blobDel } from './db.js';
 import { D, setDevice, setDeviceIn } from './device.js';
-import { SELL, SHOP_SECTIONS } from './types.js';
+import { SELL } from './types.js';
 import { measure } from './checks.js';
 import { decodeImage, makeThumb, fmtSize } from './media.js';
 import { addPhotos, addAttachments } from './files.js';
 import { openWork, fieldCtl } from './work.js';
 import { pickWork } from './capture.js';
-import { proposedSection } from './shop.js';
+import { proposedSection, sectionSelect } from './shop.js';
 import { h, icon, field, inp, num, numInput, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, tagsInput, nav } from './ui.js';
 
 export const SCAN_ACCEPT = 'image/jpeg,image/png,image/tiff,.jpg,.jpeg,.png,.tif,.tiff';
@@ -110,7 +110,7 @@ async function putImage(workId, it, p, { keep, role }) {
   if (!blob) throw new Error('La imagen ya no está en este aparato.');
   const base = it.name.replace(/\.[^.]+$/, '');
   let photos = 0;
-  if (p?.cover) photos = await addPhotos([new File([p.cover], isTiff(it) ? base + '.jpg' : it.name, { type: isTiff(it) ? 'image/jpeg' : it.mime })], { workId });
+  if (p?.cover) photos = await addPhotos([new File([p.cover], isTiff(it) ? base + '.jpg' : it.name, { type: isTiff(it) ? 'image/jpeg' : it.mime })], { workId, original: false });
   // Si la foto no ha salido (TIFF que no se abre), el original se guarda siempre: si no, se perdería la imagen.
   if (keep || !photos) await addAttachments([new File([blob], it.name, { type: it.mime })], { workId, role, pre: { meas: p?.meas || null, thumb: p?.thumb || null } });
 }
@@ -119,20 +119,12 @@ async function putImage(workId, it, p, { keep, role }) {
 // Cada soporte marcado (lámina, camiseta…) es una variante con «Vender en la web»: lo mismo que se hace a mano en la ficha.
 function addProducts(workId, items) {
   for (const [code, x] of Object.entries(items)) {
-    const v = st.createVariant(workId, code);
+    const price = num(x.price), ch = st.shopChannel();
+    const v = st.createProduct(workId, code, { patch: { price: price > 0 ? st.round(price) : null } });
     if (!v) continue;
-    const patch = {};
-    const price = num(x.price);
-    if (price > 0) patch.price = st.round(price);
-    if ((st.S.settings.channels || []).includes(st.shopChannel())) patch.channels = [st.shopChannel()];
-    if (Object.keys(patch).length) st.updateVariant(v.id, patch);
+    if ((st.S.settings.channels || []).includes(ch) && !(v.channels || []).includes(ch)) st.updateVariant(v.id, { channels: [...(v.channels || []), ch] });
     st.updateShop(v.id, { on: true, sec: x.sec || '' });
   }
-}
-function sectionSelect(value, onchange) {
-  const groups = [...new Set(SHOP_SECTIONS.filter((x) => !x.off || x.id === value).map((x) => x.group))];
-  return h('select', { class: 'inp', onchange: (e) => onchange(e.target.value) }, h('option', { value: '', selected: !value }, 'Elegir…'),
-    groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((x) => x.group === gr && (!x.off || x.id === value)).map((x) => h('option', { value: x.id, selected: x.id === value }, x.name)))));
 }
 
 // ── Pantalla ficha a ficha ──────────────────────────────────
@@ -372,12 +364,13 @@ export async function resumeScans() {
     // Tienda: los productos marcados, su sección y su precio se quedan puestos para la siguiente.
     const sups = (type?.supports || []).filter((x) => !x.hidden);
     const web = webOf(sticky.typeId);
+    const start = (c) => { const { data } = st.startData(type.id, c); return { sec: data.sec || proposedSection({ type: type.id }, { support: c }), price: data.price ? String(data.price).replace('.', ',') : '' }; };
     const area = (key, ph) => { const t = h('textarea', { class: 'inp', rows: 2, placeholder: ph }, cur[key]); t.addEventListener('input', () => { cur[key] = t.value.trim(); }); return t; };
     const shop = !sups.length ? null : h('div', { class: 'scan-shop' },
       toggle('Vender en la web', web.on, 'Crea ya los productos de esta imagen, y salen en la pestaña Web', (on) => { web.on = on; if (on) sticky.sell = 'si'; s.refresh(); }),
       web.on ? [
         field('Qué se vende', chips(sups.map((x) => [x.code, x.name]), Object.keys(web.items), (codes) => {
-          web.items = Object.fromEntries(codes.map((c) => [c, web.items[c] || { sec: proposedSection({ type: type.id }, { support: c }), price: '' }]));
+          web.items = Object.fromEntries(codes.map((c) => [c, web.items[c] || start(c)]));
           s.refresh();
         }, { multi: true })),
         sups.filter((x) => web.items[x.code]).map((x) => {
@@ -390,7 +383,7 @@ export async function resumeScans() {
         }),
         field('Descripción en castellano', area('descEs', 'La que lee el cliente (opcional)')),
         field('Descripción en catalán', area('descCa', 'La que lee el cliente (opcional)')),
-        h('p', { class: 'hint' }, 'Productos, secciones y precios se quedan puestos para la siguiente imagen. Lo que falte se completa después en la ficha.'),
+        h('p', { class: 'hint' }, 'El tejido, el proveedor y lo demás se copian del último que hicisteis de cada tipo. Productos, secciones y precios se quedan puestos para la siguiente imagen.'),
       ] : null);
 
     const form = h('div', { class: 'scan-form' },

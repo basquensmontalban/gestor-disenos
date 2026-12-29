@@ -10,6 +10,7 @@
 //   sentAt / sentSig    cuándo se envió y una huella de lo enviado, para saber si hay cambios sin subir
 //   status, stock, readAt   lo último que se ha leído de la tienda
 //   orders    { número de pedido: unidades }, para no contar dos veces la misma venta
+import { photosFor, lacksPhase, phaseName } from './phases.js';
 import * as st from './store.js';
 import * as g from './google.js';
 import { ZipWriter } from './zip.js';
@@ -29,7 +30,7 @@ export const sectionOf = (id) => SHOP_SECTIONS.find((s) => s.id === id) || null;
 export const sectionName = (id) => { const s = sectionOf(id); return s ? (s.group === s.name ? s.name : `${s.group} › ${s.name}`) : ''; };
 // Propone la sección cuando no hay duda; si la hay, se deja vacía para que la elijáis.
 export function proposedSection(w, v) {
-  if (w?.type === 'ilustracion') return { CAM: 'ilustracion-ropa', SUD: 'ilustracion-ropa', BOL: 'ilustracion-complementos', LAM: 'ilustracion-papel' }[v.support] || '';
+  if (w?.type === 'ilustracion') return { CAM: 'ilustracion-ropa', SUD: 'ilustracion-ropa', BOL: 'ilustracion-complementos', LAM: 'ilustracion-papel', POS: 'ilustracion-papel', COL: 'ilustracion-papel', TAZ: 'ilustracion-tazas', PEG: 'ilustracion-complementos' }[v.support] || '';
   if (w?.type === 'forja' || (w?.type === 'vidriera' && !['LAM', 'PDF'].includes(v.support))) return 'otras';
   return '';
 }
@@ -43,9 +44,11 @@ export function shopTitle(w, v) {
   return one || v.support === 'ORI' ? st.workTitle(w) : `${st.workTitle(w)} · ${v.supportName}${v.label ? ' ' + v.label : ''}`;
 }
 // Las fotos de proceso no van a la ficha de venta. Primero, la principal.
-export function shopPhotos(w) {
-  const cover = st.coverOf(w)?.id;
-  return st.photosOf(w.id).filter((f) => f.tag !== 'proceso').sort((a, b) => (b.id === cover) - (a.id === cover)).slice(0, 10);
+// Antes que las del diseño, las suyas propias. Si el producto sale de una fase del diseño, primero la de esa fase y sin los dibujos de las otras.
+export function shopPhotos(v) {
+  const cover = st.coverOf(st.getWork(v.workId))?.id;
+  const own = st.ownPhotos(v.id);
+  return [...own, ...photosFor(v, st.photosOf(v.workId).filter((f) => f.tag !== 'proceso').sort((a, b) => (b.id === cover) - (a.id === cover))).slice(0, Math.max(3, 10 - own.length))];
 }
 export function product(v) {
   const w = st.getWork(v.workId);
@@ -55,19 +58,24 @@ export function product(v) {
   const title = shopTitle(w, v);
   const handle = x.handle || g.slug(`${v.code} ${title}`);
   const f = v.fields || {};
-  const unit = (type?.variantFields || []).find((d) => d.id === 'medidas')?.unit;
+  const unit = st.anyField(type, v.support, 'medidas')?.unit;
   const price = isNil(v.price) || isNaN(+v.price) ? null : st.round(st.S.settings.priceWithVat ? +v.price : +v.price * (1 + (+v.vat || 0) / 100));
+  const axes = st.axesOf(v), names = (id) => axes.find((a) => a.id === id)?.values.map((x) => x.name).join(', ');
+  const photos = shopPhotos(v), path = (i) => `fotos/${handle}-${i + 1}.jpg`;
+  const gross = (x) => (isNil(x) || isNaN(+x) ? null : st.round(st.S.settings.priceWithVat ? +x : +x * (1 + (+v.vat || 0) / 100)));
   // Solo lo que puede ver un cliente: ni costes, ni márgenes, ni notas, ni autores.
   return {
     codigo: v.code, obra: w.code, enlace: handle, titulo: title, seccion: x.sec || '', tipo: type?.name || '', soporte: v.supportName,
-    variante: v.label || '', precio: price, iva: +v.vat || 0, bajoDemanda: !!v.onDemand, existencias: v.onDemand ? null : +v.qty || 0,
+    variante: v.label || '', precio: price, iva: +v.vat || 0, bajoDemanda: !!v.onDemand, existencias: v.onDemand ? null : st.webQty(v),
     edicionLimitada: !!x.limited, piezasEdicion: x.limited && +x.edition > 0 ? +x.edition : null,
     descripcion: { es: w.descEs || '', ca: w.descCa || '' },
-    material: v.material || '', acabado: v.finish || '', medidas: f.medidas ? String(f.medidas) + (unit && !/[a-z]/i.test(String(f.medidas)) ? ' ' + unit : '') : '',
+    material: v.material || '', acabado: names('acabado') || v.finish || '', medidas: names('tamano') ? names('tamano') : f.medidas ? String(f.medidas) + (unit && !/[a-z]/i.test(String(f.medidas)) ? ' ' + unit : '') : '',
     pesoGramos: +f.peso > 0 ? Math.round(+f.peso) : null, cuidados: f.cuidados || f.lavado || '', composicion: f.composicion || '',
-    tallas: f.tallas || '', colores: f.colores || '', fragil: f.fragil === 'si', aptoAlimentos: f.alimentos || '',
+    tallas: names('talla') || f.tallas || '', colores: names('color') || f.colores || '', fragil: f.fragil === 'si', aptoAlimentos: f.alimentos || '',
     tematicas: [...(w.themes || [])], estilos: [...(w.styles || [])], coleccion: w.collection || '',
-    fotos: shopPhotos(w).map((p, i) => `fotos/${handle}-${i + 1}.jpg`),
+    fotos: photos.map((p, i) => path(i)),
+    ...(axes.length ? { opciones: axes.map((a) => ({ nombre: st.axisName(a.id), valores: a.values.map((x) => x.name) })), variantes: st.combosOf(v).map((c) => { const mine = new Set(st.photosOfCombo(v, c).map((x) => x.id));
+      return { codigo: c.code, opciones: c.names, precio: gross(c.price), existencias: v.onDemand ? null : Math.min(st.webQty(v), st.comboQty(v.id, c.key)), fotos: photos.map((x, i) => (mine.has(x.id) ? path(i) : '')).filter(Boolean) }; }) } : {}),
   };
 }
 const hash = (s) => { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36); };
@@ -76,7 +84,8 @@ export function signature(v) {
   const p = product(v);
   if (!p) return '';
   const { existencias, fotos, ...rest } = p;
-  return hash(JSON.stringify([rest, shopPhotos(st.getWork(v.workId)).map((f) => f.id)]));
+  if (rest.variantes) rest.variantes = rest.variantes.map(({ existencias: _, ...x }) => x);
+  return hash(JSON.stringify([rest, shopPhotos(v).map((f) => f.id)]));
 }
 
 // ── Qué le falta ───────────────────────────────────────────
@@ -89,14 +98,19 @@ export function checkShop(v) {
   if (!w.name && !x.title) need.push('un nombre');
   if (isNil(v.price) || !(+v.price > 0)) need.push('el precio');
   if (!sectionOf(x.sec)) need.push('la sección de la web');
-  if (v.onDemand && !x.handle) need.push('crearlo antes en el proveedor (Printful) y enlazarlo');
-  if (!shopPhotos(w).length) tip.push('No tiene fotos para la ficha.');
-  else if (st.getType(w.type)?.backlit && !shopPhotos(w).some((p) => p.tag === 'contraluz')) tip.push('Falta una foto a contraluz (se marca al tocar la foto).');
+  if (v.onDemand && !x.handle) need.push(`crearlo antes en ${v.fields?.proveedor || 'el proveedor (Printful)'} y enlazarlo`);
+  if (!shopPhotos(v).length) tip.push('No tiene fotos para la ficha.');
+  else if (st.getType(w.type)?.backlit && !shopPhotos(v).some((p) => p.tag === 'contraluz')) tip.push('Falta una foto a contraluz (se marca al tocar la foto).');
+  if (lacksPhase(v)) tip.push(`El diseño no tiene todavía ninguna imagen en «${phaseName(v.phase)}», que es de la que sale.`);
+  if (st.hasOpts(v) && !st.combosOf(v).length) need.push('alguna combinación de sus variantes');
+  if (st.hasOpts(v) && !v.onDemand && st.looseQty(v)) tip.push('Hay unidades sin decir de qué variante son.');
+  const bare = (st.photoAxis(v)?.id === 'color' && st.ownPhotos(v.id).length) ? st.photoAxis(v).values.filter((y) => !st.ownPhotos(v.id).some((p) => p.val === st.vid(st.photoAxis(v), y))).map((y) => y.name) : [];
+  if (bare.length) tip.push(`Sin foto propia: ${bare.join(', ')}.`);
   if (!w.descEs) tip.push('Falta la descripción en castellano.');
   if (!w.descCa) tip.push('Falta la descripción en catalán.');
   if (!v.onDemand) {
-    if (!(+v.qty > 0)) tip.push('No quedan existencias.');
-    if (!f.medidas) tip.push('Faltan las medidas.');
+    if (!(st.webQty(v) > 0)) tip.push(+v.qty > 0 ? 'Lo que queda está reservado o en un sitio apartado de la web.' : 'No quedan existencias.');
+    if (!f.medidas && !st.axesOf(v).some((a) => a.id === 'tamano')) tip.push('Faltan las medidas.');
     if (!(+f.peso > 0)) tip.push('Falta el peso: hace falta para calcular el envío.');
   }
   if (x.sec === 'ceramica-mesa' && f.alimentos !== 'si') tip.push('Sección «Mesa y té»: no consta que sea apta para alimentos.');
@@ -139,6 +153,18 @@ export function csvRow(p) {
   for (const m of META) row[metaHead(m)] = m[2](p);
   return row;
 }
+// Una fila por variante: la primera lleva todo; las demás, su enlace y solo lo que cambia, como en los archivos de Shopify.
+export function csvRows(p) {
+  const row = csvRow(p);
+  if (!p.variantes?.length) return [row];
+  return p.variantes.map((x, i) => {
+    const r = i ? { 'URL handle': p.enlace } : { ...row };
+    for (const k of ['Weight value (grams)', 'Weight unit for display', 'Charge tax', 'Inventory tracker', 'Requires shipping', 'Fulfillment service']) r[k] = row[k];
+    r.SKU = x.codigo; r.Price = x.precio === null ? '' : x.precio.toFixed(2); r['Inventory quantity'] = x.existencias ?? 0;
+    x.opciones.forEach((val, j) => { r[`Option${j + 1} name`] = i ? '' : p.opciones[j].nombre; r[`Option${j + 1} value`] = val; });
+    return r;
+  });
+}
 const toCsv = (head, rows) => {
   const c = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
   return [head.map(c).join(','), ...rows.map((r) => head.map((k) => c(r[k])).join(','))].join('\r\n');
@@ -149,13 +175,14 @@ const toCsv = (head, rows) => {
 //  · bajo demanda: solo textos y sección; el precio, las tallas y los códigos son del proveedor.
 export function csvFiles(list) {
   const metas = META.map(metaHead);
-  const rows = (f) => list.filter(f).map((v) => csvRow(product(v)));
+  const rows = (f, flat) => list.filter(f).flatMap((v) => (flat ? [csvRow(product(v))] : csvRows(product(v))));
+  const more = (l) => [2, 3].filter((n) => l.some((r) => r[`Option${n} value`])).flatMap((n) => [`Option${n} name`, `Option${n} value`]);
   const own = (v) => !v.onDemand;
   return [
     ['1-productos-nuevos.csv', [...HEAD_TEXT, ...HEAD_NEW, ...HEAD_PRICE, ...metas], rows((v) => own(v) && !shopOf(v).handle)],
     ['2-cambios.csv', [...HEAD_TEXT, ...HEAD_PRICE, ...metas], rows((v) => own(v) && shopOf(v).handle)],
-    ['3-cambios-bajo-demanda.csv', [...HEAD_TEXT, ...metas], rows((v) => v.onDemand && shopOf(v).handle)],
-  ].filter((x) => x[2].length).map(([name, head, r]) => ({ name, count: r.length, text: toCsv(head, r) }));
+    ['3-cambios-bajo-demanda.csv', [...HEAD_TEXT, ...metas], rows((v) => v.onDemand && shopOf(v).handle, true)],
+  ].filter((x) => x[2].length).map(([name, head, r]) => { const extra = more(r), at = head.indexOf('Option1 value') + 1; return { name, count: new Set(r.map((x) => x['URL handle'])).size, text: toCsv(extra.length ? [...head.slice(0, at), ...extra, ...head.slice(at)] : head, r) }; });
 }
 // El mismo catálogo en el formato propio, para cualquier otra web o programa.
 export const catalogJson = (list) => ({
@@ -170,17 +197,20 @@ async function buildZip(list, onStep) {
   const files = csvFiles(list);
   for (const f of files) await zip.add(f.name, f.text);
   await zip.add('catalogo.json', JSON.stringify(catalogJson(list), null, 1));
-  const photos = list.flatMap((v) => { const p = product(v); return shopPhotos(st.getWork(v.workId)).map((f, i) => ({ f, path: p.fotos[i] })); });
+  const photos = list.flatMap((v) => { const p = product(v); return shopPhotos(v).map((f, i) => ({ f, path: p.fotos[i] })); });
   let done = 0;
   for (const { f, path } of photos) {
     try { const b = await g.fileBlob(f); if (b) await zip.add(path, b); else failed.push(path); } catch { failed.push(path); }
     onStep(++done, photos.length);
   }
+  const vars = list.flatMap((v) => (product(v).variantes || []).filter((x) => x.fotos.length).map((x) => `  ${x.codigo}: ${x.fotos.map((y) => y.replace('fotos/', '')).join(', ')}`));
   await zip.add('LEEME.txt', '\ufeff' + [
     'Paquete para la tienda', `Hecho el ${fmtDateTime(Date.now())}. ${plural(list.length, 'producto', 'productos')}.`, '',
     'En Shopify: Productos > Importar, un archivo cada vez.',
     ...files.map((f) => `  ${f.name}  (${f.count})  ${f.name.startsWith('1') ? 'Entran como borrador.' : 'Marca «Sobrescribir productos con identificadores coincidentes».'}`), '',
-    'Fotos: Shopify no las acepta dentro del CSV. En cada producto, arrastra las que empiezan por su enlace.', '',
+    'Fotos: Shopify no las acepta dentro del CSV. En cada producto, arrastra las que empiezan por su enlace.',
+    ...(vars.length ? ['', 'Fotos de cada variante (en Shopify se ponen tocando la variante):', ...vars] : []),
+    ...(files.some((f) => f.name.startsWith('2')) && vars.length ? ['', 'Si en un producto que ya está en la tienda habéis cambiado tallas, colores o tamaños, Shopify borra esas variantes y las crea de nuevo, sin existencias.'] : []), '',
     'Solo la primera vez, en Shopify > Configuración > Datos personalizados > Productos, crea estos campos:',
     ...META.map(([n, k]) => `  ${n}  ->  ${NS}.${k}  (texto${k === 'descripcion_ca' ? ' de varias líneas' : ''})`), '',
     'Y una colección automática por sección, con la condición «La etiqueta es igual a»:',
@@ -258,6 +288,7 @@ export function readShopFile(text) {
       const price = toNum(pick(r, 'Price', 'Variant Price')), stock = toNum(pick(r, 'Inventory quantity', 'Variant Inventory Qty'));
       const sku = pick(r, 'SKU', 'Variant SKU').replace(/^'/, '').trim();
       if (sku) p.skus.push(sku);
+      if (sku && stock !== null) (p.stocks = p.stocks || {})[sku] = stock;
       if (price !== null || sku) p.variants++;
       if (p.price === null) p.price = price;
       if (stock !== null) p.stock = (p.stock || 0) + stock;
@@ -269,7 +300,7 @@ export function readShopFile(text) {
 const allVariants = () => st.works().flatMap((w) => st.variantsOf(w.id));
 export function matchProduct(p) {
   const vs = allVariants();
-  return vs.find((v) => shopOf(v).handle === p.handle) || vs.find((v) => p.code && v.code === p.code) || vs.find((v) => p.skus.includes(v.code)) || null;
+  return vs.find((v) => shopOf(v).handle === p.handle) || vs.find((v) => p.code && v.code === p.code) || p.skus.map((x) => st.bySku(x)?.v).find(Boolean) || null;
 }
 const STATUS = { active: 'Publicado', draft: 'Borrador', archived: 'Archivado', unlisted: 'Oculto' };
 export const statusName = (x) => STATUS[x] || x || '';
@@ -279,8 +310,12 @@ export function planProducts(items) {
     const v = matchProduct(p);
     const here = v ? product(v) : null;
     const diffs = [];
-    if (v && !v.onDemand && p.stock !== null && p.stock !== (+v.qty || 0)) diffs.push({ k: 'qty', on: true, label: `Existencias: en la tienda ${p.stock}, aquí ${+v.qty || 0}`, val: p.stock });
-    if (v && !v.onDemand && p.price !== null && here.precio !== p.price) diffs.push({ k: 'price', on: false, label: `Precio: en la tienda ${st.fmtMoney(p.price)}, aquí ${st.fmtMoney(here.precio) || 'sin precio'}`, val: p.price });
+    if (v && !st.hasOpts(v) && !v.onDemand && p.stock !== null && p.stock !== st.webQty(v)) diffs.push({ k: 'qty', on: true, label: `Existencias: en la tienda ${p.stock}, aquí ${st.webQty(v)}${st.webQty(v) !== (+v.qty || 0) ? ` (y ${(+v.qty || 0) - st.webQty(v)} apartadas)` : ''}`, val: p.stock });
+    if (v && st.hasOpts(v) && !v.onDemand && p.stocks) {
+      const l = st.combosOf(v).filter((c) => c.code in p.stocks && p.stocks[c.code] !== st.comboQty(v.id, c.key));
+      if (l.length) diffs.push({ k: 'combos', on: true, label: `Existencias: ${l.map((c) => `${c.label}, en la tienda ${p.stocks[c.code]}, aquí ${st.comboQty(v.id, c.key)}`).join('; ')}`, val: l.map((c) => [c.key, p.stocks[c.code]]) });
+    }
+    if (v && !st.hasOpts(v) && !v.onDemand && p.price !== null && here.precio !== p.price) diffs.push({ k: 'price', on: false, label: `Precio: en la tienda ${st.fmtMoney(p.price)}, aquí ${st.fmtMoney(here.precio) || 'sin precio'}`, val: p.price });
     return { p, vid: v?.id || '', diffs };
   });
 }
@@ -296,7 +331,8 @@ export function applyProducts(plan) {
     const patch = {};
     if (p.status === 'active' && ['Borrador', 'Muestra pedida', 'Aprobada'].includes(v.state)) patch.state = 'Publicada';
     for (const d of diffs.filter((x) => x.on)) {
-      if (d.k === 'qty') patch.qty = Math.max(0, d.val);
+      if (d.k === 'combos') d.val.forEach(([key, q]) => st.setComboQty(vid, key, q));
+      if (d.k === 'qty') patch.qty = Math.max(0, d.val + (+v.qty || 0) - st.webQty(v));
       if (d.k === 'price') patch.price = st.S.settings.priceWithVat ? d.val : st.round(d.val / (1 + (+v.vat || 0) / 100));
     }
     if (Object.keys(patch).length) st.updateVariant(vid, patch);
@@ -308,26 +344,26 @@ export const soldOnline = (v) => Object.values(shopOf(v).orders || {}).reduce((a
 export function planOrders(lines) {
   const used = new Set();
   return lines.map((l) => {
-    const v = l.sku ? allVariants().find((x) => x.code === l.sku) : null;
+    const hit = st.bySku(l.sku), v = hit?.v || null, combo = hit?.combo || '';
     const old = v ? shopOf(v).orders || {} : {};
-    const news = Object.entries(l.orders).filter(([k, n]) => (old[k] ?? 0) !== n);
+    const ok = (k) => (combo ? `${k}|${combo}` : k), news = Object.entries(l.orders).filter(([k, n]) => (old[ok(k)] ?? 0) !== n);
     // Pedidos que ya se habían apuntado a mano con «Vendida una»: se quedan con el pedido, sin contarlos dos veces.
     const twins = {};
     if (v) for (const [k, n] of Object.entries(l.orders)) {
-      if (!n || st.S.sales[st.orderSaleId(k, v.id)]) continue;
+      if (!n || st.S.sales[st.orderSaleId(k, v.id, combo)]) continue;
       const m = st.manualTwin(v.id, l.info?.[k]?.date, used);
       if (m) { twins[k] = m.id; used.add(m.id); }
     }
-    return { l, vid: v?.id || '', units: news.reduce((a, [k, n]) => a + n - (old[k] ?? 0), 0), twins };
+    return { l, vid: v?.id || '', combo, units: news.reduce((a, [k, n]) => a + n - (old[ok(k)] ?? 0), 0), twins };
   });
 }
 export function applyOrders(plan, { join = true } = {}) {
   let n = 0;
-  for (const { l, vid, units, twins } of plan) {
+  for (const { l, vid, combo, units, twins } of plan) {
     const v = st.getVariant(vid);
     if (!v) continue;
-    st.updateShop(vid, { orders: { ...(shopOf(v).orders || {}), ...l.orders } });
-    for (const [k, u] of Object.entries(l.orders)) st.syncOrderSale(vid, k, { units: u, ...(l.info?.[k] || {}) }, join ? twins?.[k] : null);
+    st.updateShop(vid, { orders: { ...(shopOf(v).orders || {}), ...(combo ? Object.fromEntries(Object.entries(l.orders).map(([k, x]) => [`${k}|${combo}`, x])) : l.orders) } });
+    for (const [k, u] of Object.entries(l.orders)) st.syncOrderSale(vid, k, { units: u, combo, ...(l.info?.[k] || {}) }, join ? twins?.[k] : null);
     n += units;
   }
   return n;
@@ -336,25 +372,31 @@ export function applyOrders(plan, { join = true } = {}) {
 // ── Pantallas ──────────────────────────────────────────────
 const stateBadge = (s) => badge(STATES[s], { need: 'warn', fresh: 'low', changed: 'low', ok: 'ok' }[s]);
 
-// Bloque de la ficha de una variante.
+// Enciende o apaga «Vender en la web»: la obra pasa a ser para la tienda y el producto se pone en su canal y su sección.
+export function sellOnWeb(vid, on) {
+  const v = st.getVariant(vid), w = st.getWork(v.workId), ch = st.shopChannel();
+  if (on && w.sell !== 'si') st.updateWork(w.id, { sell: 'si' });
+  if (on && (st.S.settings.channels || []).includes(ch) && !(v.channels || []).includes(ch)) st.updateVariant(vid, { channels: [...(v.channels || []), ch] });
+  st.updateShop(vid, { on, ...(on && !shopOf(v).sec ? { sec: proposedSection(w, v) } : {}) });
+}
+export function sectionSelect(value, onchange) {
+  const l = SHOP_SECTIONS.filter((x) => !x.off || x.id === value);
+  return h('select', { class: 'inp', onchange: (e) => onchange(e.target.value) }, h('option', { value: '', selected: !value }, 'Elegir…'),
+    [...new Set(l.map((x) => x.group))].map((gr) => h('optgroup', { label: gr }, l.filter((x) => x.group === gr).map((x) => h('option', { value: x.id, selected: x.id === value }, x.name)))));
+}
+
+// Bloque de la ficha de un producto.
 export function shopBlock(vid, refresh) {
   const v = st.getVariant(vid), w = st.getWork(v.workId), x = shopOf(v);
   const upd = (patch) => { st.updateShop(vid, patch); refresh(); };
-  const kids = [toggle('Vender en la web', !!x.on, 'Pasa a la lista de productos de la tienda', (on) => {
-    if (on && w.sell !== 'si') st.updateWork(w.id, { sell: 'si' });
-    const ch = st.shopChannel();
-    if (on && (st.S.settings.channels || []).includes(ch) && !(v.channels || []).includes(ch)) st.updateVariant(vid, { channels: [...(v.channels || []), ch] });
-    upd({ on, ...(on && !x.sec ? { sec: proposedSection(w, v) } : {}) });
-  })];
+  const kids = [toggle('Vender en la web', !!x.on, 'Pasa a la lista de productos de la tienda', (on) => { sellOnWeb(vid, on); refresh(); })];
   if (x.on) {
     const { need, tip } = checkShop(v);
     const title = inp({ value: x.title || '', placeholder: shopTitle(w, { ...v, shop: {} }) });
     title.addEventListener('change', () => upd({ title: title.value.trim() }));
     const ed = inp({ inputmode: 'numeric', value: x.edition || '', placeholder: 'De cuántas piezas' });
     ed.addEventListener('change', () => upd({ edition: +ed.value > 0 ? Math.round(+ed.value) : null }));
-    const groups = [...new Set(SHOP_SECTIONS.filter((s) => !s.off || s.id === x.sec).map((s) => s.group))];
-    const sec = h('select', { class: 'inp', onchange: (e) => upd({ sec: e.target.value }) }, h('option', { value: '', selected: !x.sec }, 'Elegir…'),
-      groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((s) => s.group === gr && (!s.off || s.id === x.sec)).map((s) => h('option', { value: s.id, selected: s.id === x.sec }, s.name)))));
+    const sec = sectionSelect(x.sec, (v2) => upd({ sec: v2 }));
     kids.push(
       h('p', { class: 'row-sub', style: 'margin:8px 0' }, stateBadge(shopState(v)), ' ', [x.status ? `en la tienda: ${statusName(x.status).toLowerCase()}` : '', x.sentAt ? `enviado el ${fmtDateTime(x.sentAt)}` : '', soldOnline(v) ? plural(soldOnline(v), 'vendida', 'vendidas') : ''].filter(Boolean).join(' · ')),
       field('Sección de la web', sec), field('Nombre en la web', title, 'Vacío: se usa el que se ve en gris'),
@@ -363,14 +405,14 @@ export function shopBlock(vid, refresh) {
       tip.length ? h('details', { class: 'hint' }, h('summary', {}, `${plural(tip.length, 'cosa', 'cosas')} por repasar`), h('ul', { class: 'imp-doubts' }, tip.map((t) => h('li', {}, t)))) : null,
       h('button', { class: 'btn small', onclick: () => previewSheet(vid) }, icon('image'), 'Ver cómo queda en la web'));
   }
-  return h('fieldset', {}, h('legend', {}, 'Tienda online'), kids);
+  return kids;
 }
 
 // Vista previa con el aspecto de la web.
 export function previewSheet(vid) {
   let ca = false;
   const s = openSheet('Vista previa', () => {
-    const v = st.getVariant(vid), w = st.getWork(v.workId), p = product(v), cover = shopPhotos(w)[0];
+    const v = st.getVariant(vid), w = st.getWork(v.workId), p = product(v), cover = shopPhotos(v)[0];
     const img = h('div', { style: 'aspect-ratio:1;background:#d3dac6;border-radius:16px 9px 20px 11px;overflow:hidden;display:grid;place-items:center' }, 'Sin foto');
     if (cover) g.thumbURL(cover).then((u) => { if (u) setKids(img, h('img', { src: u, alt: '', style: 'width:100%;height:100%;object-fit:cover' })); });
     const facts = [['Medidas', p.medidas], ['Material', p.material], ['Acabado', p.acabado], ['Composición', p.composicion], ['Tallas', p.tallas], ['Cuidados', p.cuidados]].filter((x) => x[1]);
@@ -405,7 +447,7 @@ export function shopSheet() {
       h('p', { class: 'muted' }, 'Lo que escribís aquí es lo que sale en la web. Las ventas, las existencias y lo publicado se leen de la tienda.'),
       field('Marca', brand),
       h('h3', {}, 'De aquí a la tienda'),
-      all.length ? h('p', {}, Object.keys(STATES).filter(count).map((k) => `${STATES[k]}: ${count(k)}`).join(' · ')) : h('p', { class: 'note-box' }, 'Todavía no hay productos. En la ficha de una variante, marcad «Vender en la web».'),
+      all.length ? h('p', {}, Object.keys(STATES).filter(count).map((k) => `${STATES[k]}: ${count(k)}`).join(' · ')) : h('p', { class: 'note-box' }, 'Todavía no hay productos. En la ficha de un producto, marcad «Vender en la web».'),
       all.length ? toggle('Ver solo lo pendiente', onlyPending, null, (on) => { onlyPending = on; s.refresh(); }) : null,
       list.map(({ v, state }) => {
         const w = st.getWork(v.workId), c = checkShop(v);
@@ -422,7 +464,7 @@ export function shopSheet() {
     ];
   });
   async function send(list) {
-    busy = [0, list.flatMap((v) => shopPhotos(st.getWork(v.workId))).length]; s.refresh();
+    busy = [0, list.flatMap((v) => shopPhotos(v)).length]; s.refresh();
     try {
       const { blob, failed } = await buildZip(list, (a, b) => { busy = [a, b]; s.refresh(); });
       download(`para-la-tienda-${st.ymd()}.zip`, blob);
@@ -466,7 +508,7 @@ async function readFiles(onDone) {
       x.auto ? x.diffs.map((d) => toggle(d.label, d.on, 'Usar el dato de la tienda', (on) => { d.on = on; })) : field('Enlazar con', select(opts(), x.vid, { onchange: (e) => { x.vid = e.target.value; } }), 'Para los de Printful: elegid la variante que le corresponde'))),
     h('button', { class: 'btn block primary', onclick: () => {
       const ids = plan.map((x) => x.vid).filter(Boolean);
-      if (new Set(ids).size !== ids.length) return toast('Hay dos productos enlazados con la misma variante.');
+      if (new Set(ids).size !== ids.length) return toast('Hay dos productos enlazados con el mismo del gestor.');
       const n = applyProducts(plan); s.close(); toast(plural(n, 'ficha actualizada', 'fichas actualizadas')); onDone();
     } }, 'Guardar'),
   ]);

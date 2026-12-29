@@ -5,11 +5,14 @@ import { D, loadDevice, setDevice, setDeviceIn, onDeviceChange, tabOrder } from 
 import { DESTS, SELL } from './types.js';
 import { thumbImg, looksLikePhoto } from './files.js';
 import { openWork, currentWorkId } from './work.js';
+import { bulkProducts } from './products.js';
+import { openPhases, usesPhases } from './phases.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
 import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './settings.js';
 import { renderNumbers } from './numbers.js';
 import { renderSuppliers } from './suppliers.js';
 import { renderEconomy } from './economy.js';
+import { renderStock, stockAlerts } from './stock.js';
 import { renderWeb, refreshSite, siteOpen } from './web.js';
 import { renderSamples } from './samples.js';
 import { plusOne, askFromShortcut } from './street.js';
@@ -17,7 +20,7 @@ import { exportDue, exportSheet, snoozeExport } from './exporter.js';
 import { scanCount, initScans, resumeScans, startScans, pickScans, isScanImage } from './scans.js';
 import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav, isChanging, typingIn } from './ui.js';
 
-const TABS = { works: 'Diseños', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
+const TABS = { works: 'Diseños', stock: 'Existencias', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
 const tabOn = (t) => t === 'works' || t === 'set' || D.tabs?.[t] !== false;
 let tab = 'works';
 let query = '';
@@ -62,8 +65,19 @@ function matchesQuery(w, tokens) {
 }
 
 // ── Filtros ────────────────────────────────────────────────
-const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag'];
+const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag', 'prod'];
+const noFilters = () => Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : '']));
+// Los filtros puestos, con palabras (para avisar de que no se está viendo todo).
+function filterNames() {
+  const f = D.filters;
+  return [f.mine && D.person && 'Lo mío', f.author && (st.person(f.author)?.name || 'Autor'), f.state, f.dest && (f.dest === '-' ? 'Sin destino' : destName(f.dest)),
+    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod)].filter(Boolean);
+}
+const prodKinds = () => { const m = new Map(); for (const t of st.types()) if (!D.typeTab || t.id === D.typeTab) for (const x of t.supports || []) if (!x.hidden && !m.has(x.name)) m.set(x.name, x.name); return [...m.keys()]; };
+const prodName = (x) => (x === '-' ? 'Sin productos' : `Con ${x.toLowerCase()}`);
 const activeFilters = () => F_KEYS.filter((k) => D.filters[k]).length + (onlyReview ? 1 : 0);
+// Obras de las que aún no se ha decidido nada que vender (las que ya tienen destino no cuentan).
+const noProducts = (w) => !w.dest && !st.variantsOf(w.id).length;
 // Las personales solo pasan si se piden con el filtro (o con «personal», para contar las que se quedan fuera).
 function passes(w, { type = true, personal = false } = {}) {
   const f = D.filters;
@@ -77,6 +91,7 @@ function passes(w, { type = true, personal = false } = {}) {
   if (f.theme && !(w.themes || []).includes(f.theme)) return false;
   if (f.collection && w.collection !== f.collection) return false;
   if (f.tag && !(w.tags || []).includes(f.tag)) return false;
+  if (f.prod && (f.prod === '-' ? !noProducts(w) : !st.variantsOf(w.id).some((v) => v.supportName === f.prod))) return false;
   return true;
 }
 const SORTS = {
@@ -108,12 +123,13 @@ function filterSheet() {
       opt('Estado', 'state', states.map((x) => [x, x])),
       opt('Destino', 'dest', [['-', 'Sin decidir'], ...DESTS.filter((d) => d[0])]),
       opt('Tienda o personal', 'sell', [...SELL, ['-', 'Sin decidir']], 'Todas menos las personales'),
+      opt('Productos', 'prod', [['-', 'Sin productos todavía'], ...prodKinds().map((x) => [x, prodName(x)])], 'Todas'),
       opt('Temática', 'theme', uniq(ws.flatMap((w) => w.themes || [])).map((x) => [x, x])),
       opt('Colección', 'collection', uniq(ws.map((w) => w.collection)).map((x) => [x, x])),
       opt('Etiqueta', 'tag', (st.S.settings.tags || []).map((x) => [x, x])),
       field('Orden', select([['recent', 'Lo último que se ha tocado'], ['created', 'Las más nuevas'], ['asks', 'Las más preguntadas en la calle'], ['code', 'Por código'], ['name', 'Por nombre']], D.sort, { onchange: (e) => setDevice({ sort: e.target.value }) })),
       wide ? field('Vista', select([['cards', 'Tarjetas'], ['table', 'Tabla']], D.view, { onchange: (e) => setDevice({ view: e.target.value }) })) : null,
-      h('button', { class: 'btn block', disabled: !activeFilters(), onclick: () => { onlyReview = false; setDevice({ filters: Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : ''])) }); s.close(); } }, 'Quitar todos los filtros'),
+      h('button', { class: 'btn block', disabled: !activeFilters(), onclick: () => { onlyReview = false; setDevice({ filters: noFilters() }); s.close(); } }, 'Quitar todos los filtros'),
       h('button', { class: 'btn block primary', onclick: () => s.close() }, 'Listo'),
     ];
   });
@@ -126,6 +142,7 @@ function card(w) {
   const cover = st.coverOf(w);
   const authors = (w.authors || []).map(st.person).filter(Boolean);
   const asks = st.askCount(w.id);
+  const prods = [...new Set(st.variantsOf(w.id).map((v) => v.supportName))];
   return h('div', { class: 'wcard' + (currentWorkId() === w.id ? ' sel' : ''), role: 'button', tabindex: '0', onclick: () => openWork(w.id), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openWork(w.id); } },
     h('div', { class: 'wphoto' }, h('span', { class: 'ph' }, type?.icon || '🖼️'), cover ? thumbImg(cover) : null,
       D.askButton ? h('button', { class: 'wask' + (asks ? ' has' : ''), title: 'Me han preguntado por esta obra', 'aria-label': `Me han preguntado por ${st.workTitle(w)}${asks ? ' (' + asks + ')' : ''}`,
@@ -136,11 +153,12 @@ function card(w) {
     h('div', { class: 'wbody' },
       h('div', { class: 'wcode' }, w.code || 'Sin código', w.dest ? badge(destName(w.dest), w.dest === 'descartada' ? 'bad' : 'ok') : badge(w.state || 'Idea'), w.sell === 'quiza' || w.sell === 'no' ? badge(w.sell === 'quiza' && st.menuName('sell', 'quiza') === 'Susceptible de tienda' ? 'Susceptible' : st.menuName('sell', w.sell), 'low') : null),
       h('div', { class: 'wname' }, st.workTitle(w)),
+      prods.length ? h('div', { class: 'wprods' }, prods.join(', ')) : null,
       w.next ? h('div', { class: 'wnext' }, '→ ' + w.next) : null));
 }
 function tableView(list) {
   return h('div', { class: 'scrollx' }, h('table', { class: 'wt' },
-    h('thead', {}, h('tr', {}, ['', 'Código', 'Nombre', 'Tipo', 'Autor', 'Estado', 'Destino', 'Tienda', 'Variantes', 'Próximo paso'].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ['', 'Código', 'Nombre', 'Tipo', 'Autor', 'Estado', 'Destino', 'Tienda', 'Productos', 'Próximo paso'].map((t) => h('th', {}, t)))),
     h('tbody', {}, list.map((w) => {
       const cover = st.coverOf(w);
       return h('tr', { onclick: () => openWork(w.id) },
@@ -173,7 +191,11 @@ function renderWorks(main) {
   const sellChip = (id, text) => (all.some((w) => w.sell === id) || D.filters.sell === id
     ? h('button', { class: 'chip' + (D.filters.sell === id ? ' on' : ''), onclick: () => setDeviceIn('filters', 'sell', D.filters.sell === id ? '' : id) }, text, h('span', { class: 'n' }, String(sellN(id)))) : null);
   const sellChips = [...SELL.filter((x) => !x.off).map(([k, t]) => sellChip(k, { quiza: { 'Susceptible de tienda': 'Susceptibles de tienda' }, no: { Personal: 'Personales' } }[k]?.[t] || t))].filter(Boolean);
+  const bare = all.filter((w) => noProducts(w) && !st.isPersonal(w) && (!D.typeTab || w.type === D.typeTab)).length;
+  if (bare || D.filters.prod === '-') sellChips.push(h('button', { class: 'chip' + (D.filters.prod === '-' ? ' on' : ''), onclick: () => setDeviceIn('filters', 'prod', D.filters.prod === '-' ? '' : '-') }, 'Sin productos', h('span', { class: 'n' }, String(bare))));
 
+  const names = filterNames();
+  const ofType = all.filter((w) => !D.typeTab || w.type === D.typeTab);
   const fill = () => {
     const list = visibleWorks();
     if (!all.length) {
@@ -187,12 +209,13 @@ function renderWorks(main) {
     }
     // Al buscar, avisa de las personales que coinciden y no se ven.
     const tokens = st.norm(query).split(/\s+/).filter(Boolean);
-    const hiddenN = tokens.length && !D.filters.sell ? all.filter((w) => st.isPersonal(w) && passes(w, { personal: true }) && matchesQuery(w, tokens)).length : 0;
-    const hiddenNote = hiddenN ? h('p', { class: 'muted', style: 'text-align:center;margin:10px 0' }, hiddenN === 1 ? 'También coincide 1 obra personal. ' : `También coinciden ${hiddenN} obras personales. `,
+    const hiddenN = (tokens.length || !list.length) && !D.filters.sell ? all.filter((w) => st.isPersonal(w) && passes(w, { personal: true }) && matchesQuery(w, tokens)).length : 0;
+    const hiddenNote = hiddenN ? h('p', { class: 'muted', style: 'text-align:center;margin:10px 0' }, !tokens.length ? (hiddenN === 1 ? 'Hay 1 obra personal que no se ve. ' : `Hay ${hiddenN} obras personales que no se ven. `)
+      : hiddenN === 1 ? 'También coincide 1 obra personal. ' : `También coinciden ${hiddenN} obras personales. `,
       h('button', { class: 'linkbtn', onclick: () => setDeviceIn('filters', 'sell', 'no') }, 'Ver')) : '';
     if (!list.length) {
-      results.replaceChildren(hiddenNote, h('div', { class: 'empty' }, icon('search'), h('p', {}, 'Ninguna obra coincide con lo que buscas.'),
-        nf || D.typeTab || query ? h('button', { class: 'btn', onclick: () => { query = ''; onlyReview = false; setDevice({ typeTab: '', filters: Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : ''])) }); } }, 'Ver todas') : null));
+      results.replaceChildren(hiddenNote, h('div', { class: 'empty' }, icon('search'), h('p', {}, names.length && !query ? `Ninguna obra con el filtro «${names.join(' + ')}».` : 'Ninguna obra coincide con lo que buscas.'),
+        nf || D.typeTab || query ? h('button', { class: 'btn', onclick: () => { const keep = nf || query; query = ''; onlyReview = false; setDevice({ typeTab: keep ? D.typeTab : '', filters: noFilters() }); } }, nf ? 'Quitar los filtros' : 'Ver todas') : null));
       return;
     }
     const wide = matchMedia('(min-width: 1000px)').matches;
@@ -204,9 +227,13 @@ function renderWorks(main) {
   main.replaceChildren(...[
     h('div', { class: 'bar' },
       h('div', { class: 'search' }, icon('search'), q),
+      all.some(usesPhases) ? h('button', { class: 'icon-btn', 'aria-label': 'Imágenes por fase', title: 'Imágenes por fase: clasificar, descargar y subir', onclick: openPhases }, icon('images')) : null,
       h('button', { class: 'icon-btn' + (nf ? ' on' : ''), 'aria-label': 'Filtros y orden', title: 'Filtros y orden', onclick: filterSheet }, icon('filter'), nf ? h('span', { class: 'dot' }) : null)),
     h('div', { class: 'chips' }, typeChip('', 'Todos'), st.types().map((t) => typeChip(t.id, `${t.icon || ''} ${t.short || t.name}`.trim()))),
     sellChips.length ? h('div', { class: 'chips sellchips' }, sellChips) : null,
+    names.length ? h('div', { class: 'strip soft filtered' }, icon('filter'), h('span', {}, names.length > 1 ? 'Filtros puestos: ' : 'Filtro puesto: ', h('b', {}, names.join(' + ')), `. Se ven ${ofType.filter((w) => passes(w)).length} de ${ofType.length}`),
+      h('button', { class: 'linkbtn', onclick: () => setDevice({ filters: noFilters() }) }, names.length > 1 ? 'Quitar los filtros' : 'Quitar el filtro')) : null,
+    D.filters.prod === '-' && bare ? h('button', { class: 'strip', onclick: () => bulkProducts({ typeId: D.typeTab }) }, icon('grid'), 'Crear un producto en varias obras', h('small', {}, 'Todas de una vez')) : null,
     scanCount() ? h('button', { class: 'strip', onclick: resumeScans }, icon('images'), 'Escaneos por pasar a ficha', h('small', {}, scanCount() === 1 ? '1 imagen · Seguir' : `${scanCount()} imágenes · Seguir`)) : null,
     inboxN ? h('button', { class: 'strip', onclick: openInbox }, icon('inbox'), 'Por ordenar', h('small', {}, inboxN === 1 ? '1 captura' : `${inboxN} capturas`)) : null,
     reviewN || onlyReview ? h('button', { class: 'strip warn', onclick: () => { onlyReview = !onlyReview; rerender(); } }, icon('flag'),
@@ -218,24 +245,46 @@ function renderWorks(main) {
 }
 
 // ── Pestañas ───────────────────────────────────────────────
+// En el móvil no caben todas: se ven las cuatro primeras y el resto pasa a «Más».
+const TAB_ICONS = { works: 'grid', stock: 'box', samples: 'shirt', sup: 'truck', nums: 'table', eco: 'euro', web: 'image', set: 'gear', more: 'more' };
+const narrow = matchMedia('(max-width: 639px)');
+const visibleTabs = () => [...tabOrder().filter(tabOn), 'set'];
+const foldedTabs = () => { const v = visibleTabs(); return narrow.matches && v.length > 5 ? v.slice(4) : []; };
+function drawTabs() {
+  const fold = foldedTabs(), n = tabOn('stock') ? stockAlerts() : 0;
+  document.querySelectorAll('.tab').forEach((b) => {
+    const t = b.dataset.tab, more = t === 'more';
+    b.hidden = more ? !fold.length : !tabOn(t) || fold.includes(t);
+    b.classList.toggle('on', more ? fold.includes(tab) : t === tab);
+    const c = b.querySelector('.count');
+    if (c) { c.hidden = !n || (more && !fold.includes('stock')); c.textContent = String(n); }
+  });
+}
+function moreTabs() {
+  const s = openSheet('Más', () => h('div', { class: 'moretabs' }, foldedTabs().map((t) => h('button', { class: t === tab ? 'on' : '', 'data-more': t, onclick: () => { s.close(); setTab(t); } }, icon(TAB_ICONS[t]), TABS[t], t === 'stock' && stockAlerts() ? badge(String(stockAlerts()), 'warn') : null))));
+}
+narrow.addEventListener('change', () => drawTabs());
+
 function render() {
   const main = $('#main');
   $('#title').textContent = TABS[tab];
-  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-  document.querySelectorAll('.tab').forEach((b) => { b.hidden = !tabOn(b.dataset.tab); });
+  drawTabs();
   $('#fabAdd').hidden = $('#fabCam').hidden = tab !== 'works';
   refill = null;
   if (tab === 'works') renderWorks(main);
+  else if (tab === 'stock') renderStock(main);
   else if (tab === 'samples') renderSamples(main);
   else if (tab === 'sup') renderSuppliers(main);
   else if (tab === 'nums') renderNumbers(main);
   else if (tab === 'eco') renderEconomy(main);
   else if (tab === 'web') renderWeb(main);
   else renderSettings(main);
+  // La opción elegida, siempre a la vista aunque la fila de botones no quepa entera.
+  main.querySelectorAll('.chips').forEach((c) => { const on = c.querySelector('.chip.on'); if (on && on.offsetLeft + on.offsetWidth > c.clientWidth) c.scrollLeft = on.offsetLeft - 60; });
 }
 function rerender() {
   // Las pestañas visibles se ponen al día siempre (aunque se esté tocando un interruptor de Ajustes).
-  document.querySelectorAll('.tab').forEach((b) => { b.hidden = !tabOn(b.dataset.tab); });
+  drawTabs();
   if (!tabOn(tab)) { setTab('works'); return; }
   const draw = () => { if (typingIn($('#main'))) { if (tab === 'works' && refill) refill(); } else render(); };
   // Al pasar de un campo a otro, se espera a que el segundo tenga el cursor para no quitárselo.
@@ -252,6 +301,7 @@ function setTab(t) {
 
 // ── Estado de sincronización ───────────────────────────────
 let oldWarned = false;
+let fixedT;             // los gastos fijos que tocan se apuntan al abrir, al sincronizar y al cambiar de día
 async function updateApp(reload) {
   try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
   if (reload) { await st.flush(); setTimeout(() => location.reload(), 600); }
@@ -310,7 +360,7 @@ function applyChrome() {
   document.body.style.zoom = String(+D.fontScale || 1);
   document.body.dataset.cards = D.cardSize || 'm';
   const order = tabOrder();
-  document.querySelectorAll('.tab').forEach((b) => { b.style.order = b.dataset.tab === 'set' ? 99 : order.indexOf(b.dataset.tab); });
+  document.querySelectorAll('.tab').forEach((b) => { b.style.order = b.dataset.tab === 'set' ? 98 : b.dataset.tab === 'more' ? 99 : order.indexOf(b.dataset.tab); });
   st.setActor(D.person && st.person(D.person) ? D.person : null);
 }
 
@@ -340,8 +390,7 @@ async function start() {
   if (res?.ok) localStorage.removeItem('silent_failed');
   else if (res?.error && /required/.test(res.error)) localStorage.setItem('silent_failed', String(Date.now()));
 
-  const names = { works: ['grid', 'Diseños'], samples: ['shirt', 'Muestras'], sup: ['truck', 'Proveedores'], nums: ['table', 'Números'], eco: ['euro', 'Economía'], web: ['image', 'Web'], set: ['gear', 'Ajustes'] };
-  document.querySelectorAll('.tab').forEach((b) => { b.append(icon(names[b.dataset.tab][0]), names[b.dataset.tab][1]); b.onclick = () => setTab(b.dataset.tab); });
+  document.querySelectorAll('.tab').forEach((b) => { const t = b.dataset.tab; b.append(icon(TAB_ICONS[t]), TABS[t] || 'Más'); if (t === 'stock' || t === 'more') b.append(h('span', { class: 'count', hidden: true })); b.onclick = () => (t === 'more' ? moreTabs() : setTab(t)); });
   $('#fabAdd').append(icon('plus'));
   $('#fabAdd').onclick = () => quickAdd();
   $('#fabCam').append(icon('camera'));
@@ -354,7 +403,8 @@ async function start() {
   };
 
   applyChrome();
-  st.onChange(({ local }) => { rerender(); if (local) scheduleSync(); });
+  st.onChange(({ local }) => { rerender(); if (local) scheduleSync(); clearTimeout(fixedT); fixedT = setTimeout(st.runFixed, 1500); });
+  st.runFixed();
   onDeviceChange(() => { applyChrome(); rerender(); scheduleSync(); });
   g.onStatus(renderPill);
   // Otra ventana ha cambiado de cuenta: esta deja de guardar y se vuelve a abrir con los datos nuevos.
@@ -394,7 +444,7 @@ async function start() {
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (!g.token() && maybeSilentLogin({ whileOpen: true })) return;
-    if (Date.now() - lastAuto >= 60e3) { lastAuto = Date.now(); g.syncNow(); }
+    if (Date.now() - lastAuto >= 60e3) { lastAuto = Date.now(); st.runFixed(); g.syncNow(); }
   }, 5000);
 
   // En el ordenador: soltar una foto sobre la galería abre el alta rápida; varias (o escaneos TIFF), el modo ficha a ficha.

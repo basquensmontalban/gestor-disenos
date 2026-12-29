@@ -7,6 +7,7 @@ import { pickWork } from './capture.js';
 import { addPhotos, thumbImg, openPhoto } from './files.js';
 import { openSample } from './samples.js';
 import { supplierLink } from './suppliers.js';
+import { owedView, owedTotal, owedFields, lateCount, fixedView, accountsView, settlesCsv, fixedCsv } from './money.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, chips, suggestInput, pickFiles, download, nav } from './ui.js';
 
 const NO_VAT = ['', 'Sin indicar'];
@@ -21,7 +22,7 @@ const comma = (n) => (n === null || n === undefined ? '' : String(n).replace('.'
 const sum = (list, f) => list.reduce((a, x) => a + (+f(x) || 0), 0);
 const noVat = (amount, vat) => (+amount || 0) / (1 + (+vat || 0) / 100);
 const saleCost = (x) => (+x.fee || 0) + (+x.ship || 0) + (x.costIn ? +x.cost || 0 : 0);
-const saleName = (x) => { const w = st.getWork(x.workId); return [st.getVariant(x.variantId)?.code || x.code, w ? st.workTitle(w) : x.name].filter(Boolean).join(' · ') || 'Venta sin nombre'; };
+const saleName = (x) => { const w = st.getWork(x.workId); return [st.getVariant(x.variantId)?.code || x.code, w ? st.workTitle(w) : x.name, x.combo && st.getVariant(x.variantId) ? st.comboLabel(st.getVariant(x.variantId), x.combo) : ''].filter(Boolean).join(' · ') || 'Venta sin nombre'; };
 const catName = (c) => EXPENSE_CATS.find((x) => x[0] === c)?.[1] || 'Sin categoría';
 
 let view = 'resumen';
@@ -32,7 +33,7 @@ let period = '';               // '' = todo el año, 'q1'…'q4' o '01'…'12'
 // Gastos apuntados y muestras, en una sola lista. Las muestras no se duplican: se leen de su pestaña.
 function spending() {
   const samples = st.paidSamples().map((x) => ({
-    id: x.id, sample: x, date: x.ordered || st.ymd(new Date(x.c || Date.now())), cat: 'muestras', supplier: x.supplier || '', amount: +x.cost, vat: null, notes: x.notes || '', paidBy: '',
+    id: x.id, sample: x, date: x.ordered || st.ymd(new Date(x.c || Date.now())), cat: 'muestras', supplier: x.supplier || '', amount: +x.cost, vat: null, notes: x.notes || '', paidBy: x.paidBy || '',
     concept: ['Muestra', st.getVariant(x.variantId)?.code, st.getWork(x.workId)?.name].filter(Boolean).join(' · '),
   }));
   return [...st.allExpenses(), ...samples].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.c || 0) - (a.c || 0));
@@ -61,18 +62,19 @@ const cq = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
 const cn = (x) => (x === null || x === undefined || x === '' ? '' : String(st.round(x)).replace('.', ','));
 const csv = (head, rows) => '\ufeff' + [head.map(cq).join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
 export function salesCsv(list = st.allSales()) {
-  return csv(['Fecha', 'Código', 'Producto', 'Unidades', 'Canal', 'Pedido', 'Cobrado', 'IVA %', 'Base sin IVA', 'IVA', 'Comisión', 'Envío a vuestro cargo', 'Material o producción', 'Ese coste cuenta como gasto', 'Notas'],
+  return csv(['Fecha', 'Código', 'Producto', 'Unidades', 'Canal', 'Pedido', 'Cobrado', 'IVA %', 'Base sin IVA', 'IVA', 'Comisión', 'Envío a vuestro cargo', 'Material o producción', 'Ese coste cuenta como gasto', 'Falta por cobrar', 'Cobrada el', 'Lo recibió', 'Notas'],
     list.map((x) => [cq(x.date), cq(st.getVariant(x.variantId)?.code || x.code), cq(st.getWork(x.workId)?.name || x.name), cn(x.units), cq(x.channel), cq(x.order), cn(x.amount), cn(x.vat),
-      cn(x.amount === null ? null : noVat(x.amount, x.vat)), cn(x.amount === null ? null : x.amount - noVat(x.amount, x.vat)), cn(x.fee), cn(x.ship), cn(x.cost), cq(x.costIn ? 'sí' : 'no'), cq(x.notes)]));
+      cn(x.amount === null ? null : noVat(x.amount, x.vat)), cn(x.amount === null ? null : x.amount - noVat(x.amount, x.vat)), cn(x.fee), cn(x.ship), cn(x.cost), cq(x.costIn ? 'sí' : 'no'), cn(st.pendingOf(x)), cq(x.paidAt), cq(st.payerName(x.paidTo)), cq(x.notes)]));
 }
 export function expensesCsv(list = spending()) {
   return csv(['Fecha', 'Concepto', 'Categoría', 'Proveedor', 'Importe', 'IVA %', 'Base sin IVA', 'IVA', 'Lo pagó', 'Tiene foto', 'Notas'],
-    list.map((x) => { const known = x.vat !== null && x.vat !== undefined && x.vat !== '' && x.amount !== null; return [cq(x.date), cq(x.concept), cq(catName(x.cat)), cq(x.supplier), cn(x.amount), cn(x.vat), known ? cn(noVat(x.amount, x.vat)) : '', known ? cn(x.amount - noVat(x.amount, x.vat)) : '', cq(st.personNames([x.paidBy].filter(Boolean))), cq(!x.sample && st.receiptsOf(x.id).length ? 'sí' : 'no'), cq(x.notes)]; }));
+    list.map((x) => { const known = x.vat !== null && x.vat !== undefined && x.vat !== '' && x.amount !== null; return [cq(x.date), cq(x.concept), cq(catName(x.cat)), cq(x.supplier), cn(x.amount), cn(x.vat), known ? cn(noVat(x.amount, x.vat)) : '', known ? cn(x.amount - noVat(x.amount, x.vat)) : '', cq(st.payerName(x.paidBy)), cq(!x.sample && st.receiptsOf(x.id).length ? 'sí' : 'no'), cq(x.notes)]; }));
 }
 function monthsCsv(y) {
   return csv(['Mes', 'Unidades vendidas', 'Ingresos', 'Gastos', 'Resultado', 'IVA de las ventas', 'IVA de los gastos'],
     byMonth(y).map((t, i) => [cq(`${MONTHS[i]} ${y}`), cn(t.units), cn(t.income), cn(t.out), cn(t.result), cn(t.vatIn), cn(t.vatOut)]));
 }
+export const settlesText = () => settlesCsv(csv, cq, cn), fixedText = () => fixedCsv(csv, cq, cn);
 const saveCsv = (name, text) => { download(`${name}-${year}${period ? '-' + period : ''}.csv`, text, 'text/csv;charset=utf-8'); toast('CSV guardado'); };
 
 // Mientras el cambio viene de la propia hoja, no se redibuja: al pasar de un campo a otro se perdería lo que se escribe.
@@ -115,6 +117,7 @@ export function openSale(id, onChange) {
     fill();
     return [
       x.variantId ? h('p', { style: 'margin-top:0' }, h('b', {}, saleName(x)), v ? h('span', { class: 'muted' }, ` · ${v.supportName}${v.label ? ' · ' + v.label : ''}`) : null) : field('Qué', name),
+      v && st.hasOpts(v) ? field('Variante', select([['', 'Sin decir cuál'], ...st.combosOf(v, { all: true }).map((c) => [c.key, c.label])], x.combo || '', { onchange: (e) => upd({ combo: e.target.value }, true) })) : null,
       h('div', { class: 'grid2' }, field('Fecha', date), field('Unidades', units)),
       h('div', { class: 'grid2' },
         field('Cobrado en total (con IVA)', money('amount')),
@@ -126,7 +129,9 @@ export function openSale(id, onChange) {
       field('Material o producción', money('cost')),
       toggle('Contar ese coste como gasto', !!x.costIn, x.costIn ? 'Se suma a los gastos. Quitadlo si ya apuntáis la factura del proveedor' : 'Ahora no se suma: el material ya cuenta cuando se apunta su compra', (on) => upd({ costIn: on }, true)),
       profit,
-      h('div', { class: 'grid2' }, field('N.º de pedido', order)),
+      h('h3', {}, 'El cobro'),
+      owedFields(x, upd),
+      h('div', { class: 'grid2', style: 'margin-top:12px' }, field('N.º de pedido', order), x.stock && st.placesOf(x.variantId).length > 1 ? field('Salió de', select([['', st.homeOf(x.variantId) || 'Su sitio habitual'], ...st.placesOf(x.variantId).filter((p) => !p.home).map((p) => [p.place, p.place])], x.place || '', { onchange: (e) => upd({ place: e.target.value }) })) : null),
       field('Notas', notes),
       stock,
       h('div', { class: 'btn-row', style: 'margin-top:14px' },
@@ -149,7 +154,7 @@ function newSale() {
       const vs = st.variantsOf(wid);
       if (!vs.length) { const w = st.getWork(wid); const x = st.addSale({ workId: wid, code: w.code || '', name: st.workTitle(w) }); return openSale(x.id, done); }
       if (vs.length === 1) return make(vs[0].id);
-      const q = openSheet('¿Qué variante?', () => vs.map((v) => h('button', { class: 'btn block', style: 'margin-bottom:8px', onclick: () => { q.close(); make(v.id); } }, `${v.code} · ${v.supportName}${v.label ? ' · ' + v.label : ''}`)));
+      const q = openSheet('¿Qué producto?', () => vs.map((v) => h('button', { class: 'btn block', style: 'margin-bottom:8px', onclick: () => { q.close(); make(v.id); } }, `${v.code} · ${v.supportName}${v.label ? ' · ' + v.label : ''}`)));
     }, { photos: true }); } }, 'Una obra del gestor'),
     h('p', { class: 'hint' }, 'Rellena el precio y los costes, y resta las existencias.'),
     h('button', { class: 'btn block', onclick: () => { p.close(); const x = st.addSale({}); openSale(x.id, done); } }, 'Otra cosa'),
@@ -181,7 +186,7 @@ export function openExpense(id, onChange) {
         field('Proveedor', suggestInput(x.supplier, [...new Set([...st.allSuppliers().map((y) => y.name).filter(Boolean), ...seen('supplier'), ...st.allSamples().map((y) => y.supplier).filter(Boolean)])], (val) => upd({ supplier: val }))),
         field('IVA', select([NO_VAT, ...VATS], x.vat ?? '', { onchange: (e) => upd({ vat: e.target.value === '' ? null : +e.target.value }) }), 'El que pone en la factura')),
       supplierLink(x.supplier),
-      st.people().length > 1 ? field('Quién lo ha pagado', chips(st.people().map((p) => [p.id, p.name, p.color]), x.paidBy, (p) => upd({ paidBy: p }))) : null,
+      st.people().length > 1 ? field('Quién lo ha pagado', chips(st.payers(), x.paidBy, (p) => upd({ paidBy: p }))) : null,
       field('Foto del tique o la factura', h('div', { class: 'pgrid' },
         st.receiptsOf(id).map((f) => h('button', { class: 'pth', 'aria-label': 'Ver la foto', onclick: () => openPhoto(f.id, { onChange: () => s.refresh() }) }, thumbImg(f))),
         h('button', { class: 'pth add', onclick: () => pick(true) }, icon('camera'), 'Foto'),
@@ -278,6 +283,7 @@ function summary(sales, spent) {
       h('div', { class: 'estat' }, h('span', {}, h('i', { class: 'ekey in' }), 'Ingresos'), h('b', {}, euro(t.income)), h('small', {}, plural(t.units, 'unidad', 'unidades'))),
       h('div', { class: 'estat' }, h('span', {}, h('i', { class: 'ekey out' }), 'Gastos'), h('b', {}, euro(t.out)), h('small', {}, t.direct ? `${euro(t.direct)} de las ventas` : ' ')),
       h('div', { class: 'estat' }, h('span', {}, 'Resultado'), h('b', {}, euro(t.result)), h('small', {}, `sin IVA, ${euro(t.result - t.vatIn + t.vatOut)}`))),
+    owedTotal() ? h('button', { class: 'strip' + (lateCount() ? ' warn' : ''), onclick: () => { view = 'cobros'; nav.rerender(); } }, icon('euro'), `Por cobrar: ${euro(owedTotal())}`, h('small', {}, lateCount() ? plural(lateCount(), 'con retraso', 'con retraso') : 'Ver')) : null,
     noPrice || noCost ? h('p', { class: 'note-box' }, [noPrice ? plural(noPrice, 'venta sin importe', 'ventas sin importe') : '', noCost ? plural(noCost, 'gasto sin importe', 'gastos sin importe') : ''].filter(Boolean).join(' y ') + ': no cuentan hasta que lo pongáis.') : null,
     h('section', { class: 'card' }, h('h3', {}, `Mes a mes, ${year}`),
       h('div', { class: 'elegend' }, h('span', {}, h('i', { class: 'ekey in' }), 'Ingresos'), h('span', {}, h('i', { class: 'ekey out' }), 'Gastos')),
@@ -289,7 +295,7 @@ function summary(sales, spent) {
       cats.length ? card('En qué se ha gastado', cats.map((c) => line(c.k, euro(c.v), c.auto ? 'automático' : '', c.v / Math.max(cats[0].v, 1)))) : null,
       chans.length ? card('Dónde se ha vendido', chans.map((c) => line(c.k, euro(c.v), plural(c.n, 'unidad', 'unidades')))) : null,
       tops.length ? card('Lo más vendido', tops.map((c) => line(c.k, plural(c.n, 'unidad', 'unidades'), euro(c.v)))) : null,
-      paid.length > 1 ? card('Quién ha pagado los gastos', paid.map((p) => line(st.personNames([p.k]) || 'Otra persona', euro(p.v))), h('p', { class: 'hint' }, 'Solo los gastos en los que lo habéis indicado.')) : null,
+      paid.length > 1 ? card('Quién ha pagado los gastos', paid.map((p) => line(st.payerName(p.k) || 'Otra persona', euro(p.v))), h('p', { class: 'hint' }, 'Solo los gastos en los que lo habéis indicado.')) : null,
       quarter && (t.vatIn || t.vatOut) ? card(`IVA, ${periodName()}`, line('De las ventas', euro(t.vatIn)), line('De los gastos', euro(t.vatOut)), line('Diferencia', euro(t.vatIn - t.vatOut)),
         h('p', { class: 'hint' }, 'Orientativo, para comparar con la gestoría. Solo cuentan los gastos con el IVA puesto; faltan el de las comisiones y el de las muestras.')) : null,
       card('Hacia la tienda propia', h('p', {}, lm.map((m) => `${m.name}: ${m.units}${m.now ? ' (en curso)' : ''}`).join(' · ')),
@@ -322,14 +328,14 @@ function saleRow(x) {
   return h('button', { class: 'row', onclick: () => openSale(x.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('euro')), cover ? thumbImg(cover) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, (x.units > 1 ? x.units + ' × ' : '') + saleName(x)),
-      h('div', { class: 'row-sub' }, [day(x.date), x.channel, x.order ? 'pedido ' + x.order : ''].filter(Boolean).join(' · '))), amountEl(x));
+      h('div', { class: 'row-sub' }, [day(x.date), x.channel, x.order ? 'pedido ' + x.order : '', x.owed ? 'sin cobrar' : ''].filter(Boolean).join(' · '))), amountEl(x));
 }
 function expenseRow(x) {
   const ph = x.sample ? st.samplePhotos(x.id)[0] : st.receiptsOf(x.id)[0];
   return h('button', { class: 'row', onclick: () => (x.sample ? openSample(x.id, () => nav.rerender()) : openExpense(x.id, () => nav.rerender())) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon(x.sample ? 'shirt' : 'file')), ph ? thumbImg(ph) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.concept || x.supplier || catName(x.cat)),
-      h('div', { class: 'row-sub' }, [day(x.date), x.sample ? 'viene de Muestras' : catName(x.cat), x.concept ? x.supplier : '', st.personNames([x.paidBy].filter(Boolean))].filter(Boolean).join(' · '))), amountEl(x));
+      h('div', { class: 'row-sub' }, [day(x.date), x.sample ? 'viene de Muestras' : catName(x.cat), x.fixedId ? 'gasto fijo' : '', x.concept ? x.supplier : '', st.payerName(x.paidBy)].filter(Boolean).join(' · '))), amountEl(x));
 }
 
 export function renderEconomy(main) {
@@ -343,16 +349,16 @@ export function renderEconomy(main) {
     h('div', { class: 'bar' },
       h('button', { class: 'btn primary', style: 'flex:1', onclick: newSale }, icon('plus'), 'Venta'),
       h('button', { class: 'btn', style: 'flex:1', onclick: newExpense }, icon('plus'), 'Gasto'),
-      h('button', { class: 'icon-btn', title: 'Guardar como CSV', 'aria-label': 'Guardar como CSV', onclick: () => (view === 'ventas' ? saveCsv('ventas', salesCsv(sales)) : view === 'gastos' ? saveCsv('gastos', expensesCsv(spent)) : download(`economia-${year}.csv`, monthsCsv(year), 'text/csv;charset=utf-8')) }, icon('download'))),
-    h('div', { class: 'grid2', style: 'margin-top:10px' },
+      h('button', { class: 'icon-btn', title: 'Guardar como CSV', 'aria-label': 'Guardar como CSV', onclick: () => (view === 'ventas' ? saveCsv('ventas', salesCsv(sales)) : view === 'gastos' ? saveCsv('gastos', expensesCsv(spent)) : view === 'cobros' ? saveCsv('por-cobrar', salesCsv(st.owedSales())) : view === 'fijos' ? saveCsv('gastos-fijos', fixedText()) : view === 'cuentas' ? saveCsv('pagos-entre-vosotros', settlesText()) : download(`economia-${year}.csv`, monthsCsv(year), 'text/csv;charset=utf-8')) }, icon('download'))),
+    !['resumen', 'ventas', 'gastos'].includes(view) ? null : h('div', { class: 'grid2', style: 'margin-top:10px' },
       select(years.map((y) => [y, String(y)]), year, { 'aria-label': 'Año', onchange: (e) => { year = +e.target.value; e.target.blur(); nav.rerender(); } }),
       select([['', 'Todo el año'], ...[1, 2, 3, 4].map((q) => ['q' + q, `${q}.º trimestre`]), ...MONTHS.map((m, i) => [String(i + 1).padStart(2, '0'), m[0].toUpperCase() + m.slice(1)])], period, { 'aria-label': 'Periodo', onchange: (e) => { period = e.target.value; e.target.blur(); nav.rerender(); } })),
-    h('div', { class: 'chips' }, [['resumen', 'Resumen'], ['ventas', 'Ventas', sales.length], ['gastos', 'Gastos', spent.length]].map(([k, t, n]) => h('button', { class: 'chip' + (view === k ? ' on' : ''), onclick: () => go(k) }, t, n ? h('span', { class: 'n' }, String(n)) : null))),
+    h('div', { class: 'chips' }, [['resumen', 'Resumen'], ['ventas', 'Ventas', sales.length], ['gastos', 'Gastos', spent.length], ['cobros', 'Por cobrar', st.owedSales().length], ['fijos', 'Fijos'], ['cuentas', 'Cuentas']].map(([k, t, n]) => h('button', { class: 'chip' + (view === k ? ' on' : ''), onclick: () => go(k) }, t, n ? h('span', { class: 'n' }, String(n)) : null))),
     ...(view === 'ventas'
-      ? sales.length ? monthly(sales, (x) => x.amount, saleRow) : [empty('euro', `Ninguna venta en ${periodName()}.`, 'Se apuntan solas con «Vendida una», en la variante, y al traer los pedidos de la tienda. También a mano, con el botón de arriba.')]
+      ? sales.length ? monthly(sales, (x) => x.amount, saleRow) : [empty('euro', `Ninguna venta en ${periodName()}.`, 'Se apuntan solas con «Vendida una», en el producto, y al traer los pedidos de la tienda. También a mano, con el botón de arriba.')]
       : view === 'gastos'
         ? [direct ? h('p', { class: 'muted', style: 'margin:10px 2px 0' }, `Aparte, ${euro(direct)} de comisiones, envíos y producción que ya están en las ventas.`) : null,
           ...(spent.length ? monthly(spent, (x) => x.amount, expenseRow) : [empty('file', `Ningún gasto en ${periodName()}.`, 'Material, herramientas, el puesto de una feria, cuotas… Lo que cuestan las muestras sale aquí solo.')])]
-        : summary(sales, spent)),
+        : view === 'cobros' ? owedView() : view === 'fijos' ? fixedView() : view === 'cuentas' ? accountsView() : summary(sales, spent)),
   ].flat(Infinity).filter(Boolean));
 }

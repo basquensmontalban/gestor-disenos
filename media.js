@@ -58,10 +58,11 @@ function draw(src, max, quality, type = 'image/jpeg') {
 // Foto para la ficha: reducida (lado largo y calidad de Ajustes) + miniatura.
 export async function preparePhoto(file) {
   const bmp = await toBitmap(file);
+  const sw = bmp.width || bmp.naturalWidth;
   const full = await draw(bmp, +st.S.settings.photoMax || 1600, +st.S.settings.photoQ || 0.8);
   const thumb = await draw(bmp, 520, 0.72);
   bmp.close?.();
-  return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h };
+  return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h, reduced: sw > full.w };
 }
 
 // Miniatura de cualquier imagen (también de un adjunto PNG o SVG, o de una foto bajada de Drive).

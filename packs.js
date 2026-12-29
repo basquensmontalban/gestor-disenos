@@ -106,7 +106,7 @@ export function validatePack(json) {
     return out;
   };
   const workFields = fieldList(raw.workFields, 'Campos de la obra');
-  const variantFields = fieldList(raw.variantFields, 'Campos de la variante');
+  const variantFields = fieldList(raw.variantFields, 'Campos de los productos');
   if (letterBy && !workFields.some((f) => f.id === letterBy.field && f.kind === 'choice')) errors.push('«letterBy» debe apuntar a un campo de la obra de tipo lista.');
 
   const supports = [];
@@ -114,11 +114,11 @@ export function validatePack(json) {
   for (const s of raw.supports || []) {
     const code = String(s?.code || '').trim().toUpperCase();
     const sname = String(s?.name || '').trim();
-    if (!CODE.test(code)) { errors.push(`Soporte «${sname || '?'}»: el código («${s?.code}») deben ser de 2 a 4 letras.`); continue; }
-    if (!sname) { errors.push(`Soporte ${code}: falta el nombre.`); continue; }
-    if (supports.some((x) => x.code === code)) { errors.push(`Soporte ${code} repetido.`); continue; }
+    if (!CODE.test(code)) { errors.push(`Producto «${sname || '?'}»: el código («${s?.code}») deben ser de 2 a 4 letras.`); continue; }
+    if (!sname) { errors.push(`Producto ${code}: falta el nombre.`); continue; }
+    if (supports.some((x) => x.code === code)) { errors.push(`Producto ${code} repetido.`); continue; }
     const method = METHODS[s.method] ? s.method : null;
-    if (s.method && !method) warnings.push(`Soporte ${sname}: el método «${s.method}» no existe (${Object.keys(METHODS).join(', ')}); se usa «${raw.handmade ? 'unica' : 'digital'}».`);
+    if (s.method && !method) warnings.push(`Producto ${sname}: el método «${s.method}» no existe (${Object.keys(METHODS).join(', ')}); se usa «${raw.handmade ? 'unica' : 'digital'}».`);
     const out = { code, name: sname, method: method || (raw.handmade ? 'unica' : 'digital') };
     if (s.onDemand) out.onDemand = true;
     if (s.original) out.original = true;
@@ -137,7 +137,7 @@ export function validatePack(json) {
     fileRoles: roles, ...(subset('printRoles').length ? { printRoles: subset('printRoles') } : {}), ...(subset('scanRoles').length ? { scanRoles: subset('scanRoles') } : {}),
     packVersion: Number.isInteger(json.version) ? json.version : 1,
   };
-  if (!supports.length) warnings.push('El tipo no tiene soportes: las variantes no tendrán valores por defecto.');
+  if (!supports.length) warnings.push('El tipo no trae productos: los que se creen no tendrán valores por defecto.');
   return { type, errors, warnings };
 }
 
@@ -179,11 +179,11 @@ export function diffPack(old, neu) {
     for (const f of a) if (!f.hidden && !b.some((x) => x.id === f.id)) out.push(['del', `${label}: se retira «${f.label}» (si tiene datos, se conservan ocultos)`]);
   };
   cmp(old.workFields, neu.workFields, 'Campo de la obra');
-  cmp(old.variantFields, neu.variantFields, 'Campo de la variante');
+  cmp(old.variantFields, neu.variantFields, 'Campo de los productos');
   for (const s of neu.workStates) if (!old.workStates.includes(s)) out.push(['add', `Estado nuevo: ${s}`]);
   for (const s of old.workStates) if (!neu.workStates.includes(s)) out.push(['del', `Estado retirado: ${s}`]);
-  for (const s of neu.supports) if (!(old.supports || []).some((x) => x.code === s.code)) out.push(['add', `Soporte nuevo: ${s.name} (${s.code})`]);
-  for (const s of old.supports || []) if (!s.hidden && !neu.supports.some((x) => x.code === s.code)) out.push(['del', `Soporte retirado: ${s.name}`]);
+  for (const s of neu.supports) if (!(old.supports || []).some((x) => x.code === s.code)) out.push(['add', `Producto nuevo: ${s.name} (${s.code})`]);
+  for (const s of old.supports || []) if (!s.hidden && !neu.supports.some((x) => x.code === s.code)) out.push(['del', `Producto retirado: ${s.name}`]);
   if (old.letter !== neu.letter) out.push(['chg', `Letra del código: ${old.letter} → ${neu.letter} (las obras que ya tienen código lo conservan)`]);
   if (old.name !== neu.name) out.push(['chg', `Nombre: ${old.name} → ${neu.name}`]);
   return out;
@@ -218,8 +218,8 @@ export function previewPack(json, { onDone } = {}) {
         h('p', {}, h('b', {}, 'Código: '), uniq([type.letter, ...Object.values(type.letterBy?.map || {})]).join(' / '), '001…'),
         h('p', {}, h('b', {}, 'Estados: '), type.workStates.join(' → ')),
         h('p', {}, h('b', {}, 'Campos de la obra: '), type.workFields.map((f) => f.label).join(', ') || '—'),
-        h('p', {}, h('b', {}, 'Campos de la variante: '), type.variantFields.map((f) => f.label).join(', ') || '—'),
-        h('p', {}, h('b', {}, 'Soportes: '), type.supports.map((x) => `${x.name} (${x.code})`).join(', ') || '—'),
+        h('p', {}, h('b', {}, 'Campos de los productos: '), type.variantFields.map((f) => f.label).join(', ') || '—'),
+        h('p', {}, h('b', {}, 'Productos: '), type.supports.map((x) => `${x.name} (${x.code})`).join(', ') || '—'),
         type.fileRoles.length ? h('p', {}, h('b', {}, 'Archivos: '), type.fileRoles.join(', ')) : null,
         [...type.workFields, ...type.variantFields].some((f) => f.warnIfSelling || f.warnIfPublishing) ? h('p', {}, h('b', {}, 'Avisos: '), [...type.workFields, ...type.variantFields].filter((f) => f.warnIfSelling || f.warnIfPublishing).map((f) => f.label).join(', ')) : null),
       diff ? [h('h3', {}, 'Qué cambia'), diff.length ? h('ul', { class: 'difflist' }, diff.map(([k, t]) => h('li', { class: k }, t))) : h('p', { class: 'muted' }, 'Nada: es igual que el que ya tenéis.')] : null,
@@ -286,29 +286,14 @@ export function editType(id) {
         if (['choice', 'multi'].includes(kind)) toast('Añadido. Ponedle ahora sus opciones.');
       } }, 'Añadir')]);
   };
-  const supports = () => listSheet('Soportes', {
-    hint: 'Qué se puede vender de una obra de este tipo. El código va en el de cada variante y no cambia.',
-    items: () => { const n = new Map(); for (const v of ws().flatMap((w) => st.variantsOf(w.id))) n.set(v.support, (n.get(v.support) || 0) + 1); return st.getType(id).supports.map((x) => ({ id: x.code, label: x.name, off: !!x.hidden, used: n.get(x.code) || 0, locked: !!BUILTIN_TYPES[id]?.supports.some((y) => y.code === x.code) })); },
-    rename: (x, v) => { st.renameSupport(id, x.id, v); after(); },
-    move: (l) => change((q) => { q.supports = l.map((x) => q.supports.find((y) => y.code === x.id)); }),
-    hide: (x, off) => change((q) => { q.supports.find((y) => y.code === x.id).hidden = off; }),
-    remove: (x) => change((q) => { q.supports = q.supports.filter((y) => y.code !== x.id); }),
-    extra: (x) => h('small', { class: 'hint' }, 'código ' + x.id),
-    add: (v) => change((q) => {
-      const base = (st.norm(v).replace(/[^a-z0-9]/g, '').toUpperCase() + 'XXX').slice(0, 3);
-      let code = base;
-      for (let i = 2; q.supports.some((y) => y.code === code); i++) code = base.slice(0, i > 9 ? 1 : 2) + i;
-      q.supports.push({ code, name: v, method: q.handmade ? 'unica' : 'digital' });
-    }),
-  });
   const s = openSheet(`${t.icon || ''} ${t.name}`.trim(), () => {
     return [
       h('p', { class: 'muted' }, `Código ${uniq([t.letter, ...Object.values(t.letterBy?.map || {})]).join(' / ')} · ${st.works().filter((w) => w.type === id).length} obras${t.source === 'pack' ? ` · paquete v${t.packVersion || 1}` : ''}`),
       optsRow('Estados de la obra', t.workStates, () => values('Estados de la obra', 'En el orden en que se avanza.', (q) => q.workStates, (q, l) => { q.workStates = l; }, () => { const n = new Map(); for (const w of st.alive(st.S.works)) if (w.type === id) n.set(w.state, (n.get(w.state) || 0) + 1); return n; }, 'states')),
-      optsRow('Soportes', (t.supports || []).filter((x) => !x.hidden).map((x) => x.name), supports),
+      optsRow('Productos que se pueden hacer', (t.supports || []).filter((x) => !x.hidden).map((x) => x.name), async () => { const { openKinds } = await import('./products.js'); openKinds(id); }),
       optsRow('Qué es cada archivo', t.fileRoles || [], () => values('Qué es cada archivo', 'Los que se comprueban al subirlos no se pueden cambiar.', (q) => q.fileRoles || [], (q, l) => { q.fileRoles = l; }, () => { const ids = new Set(ws().map((w) => w.id)); const n = new Map(); for (const x of st.alive(st.S.files)) if (ids.has(x.workId) && x.role) n.set(x.role, (n.get(x.role) || 0) + 1); return n; }, 'roles', null, [...(t.printRoles || []), ...(t.scanRoles || []), 'maestro', 'vector', 'escaneo'])),
       h('h3', {}, 'Campos de la obra'), t.workFields.map((f) => fieldRow(f, 'workFields')), h('button', { class: 'btn small', onclick: () => addField('workFields') }, icon('plus'), 'Añadir un campo'),
-      h('h3', {}, 'Campos de la variante'), t.variantFields.map((f) => fieldRow(f, 'variantFields')), h('button', { class: 'btn small', onclick: () => addField('variantFields') }, icon('plus'), 'Añadir un campo'),
+      h('p', { class: 'hint' }, 'Las casillas de cada producto se cambian en Ajustes › Productos.'),
       h('p', { class: 'hint' }, 'Para cambiar la letra del código o hacer un tipo nuevo, pedid a Claude un paquete nuevo (podéis darle este tipo con «Guardar como paquete»).'),
       h('div', { class: 'btn-row', style: 'margin-top:12px' },
         h('button', { class: 'btn small', onclick: () => download(`tipo-${id}.json`, JSON.stringify(packOf(st.getType(id)), null, 1)) }, icon('download'), 'Guardar como paquete'),

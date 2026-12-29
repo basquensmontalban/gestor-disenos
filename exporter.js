@@ -7,7 +7,8 @@ import { wrap } from './backup.js';
 import { ZipWriter } from './zip.js';
 import { samplesCsv } from './samples.js';
 import { asksCsv } from './street.js';
-import { salesCsv, expensesCsv } from './economy.js';
+import { salesCsv, expensesCsv, settlesText, fixedText } from './economy.js';
+import { stockCsv, movesCsv, materialsCsv } from './stock.js';
 import { suppliersCsv } from './suppliers.js';
 import { DESTS, SELL, METHODS } from './types.js';
 import { fmtSize } from './media.js';
@@ -21,7 +22,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const paras = (s) => String(s || '').split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
 const DAY = 864e5;
 
-// ── CSV de obras y variantes (con todo, para la copia) ─────
+// ── CSV de obras y productos (con todo, para la copia) ─────
 function worksCsv() {
   const head = ['Código', 'Nombre', 'Tipo', 'Autor', 'Encargado', 'Estado', 'Destino', 'Tienda o personal', 'Fecha de creación', 'Temática', 'Estilo', 'Colección', 'Etiquetas', 'Próximo paso', 'Revisar', 'Descripción interna', 'Descripción (castellano)', 'Descripción (catalán)', 'Notas', 'Preguntas en la calle', 'Campos del tipo'];
   const lines = [head.map(q).join(';')];
@@ -33,12 +34,11 @@ function worksCsv() {
   return '﻿' + lines.join('\r\n');
 }
 function variantsCsv() {
-  const head = ['Código', 'Obra', 'Soporte', 'Variante', 'Estado', 'Cantidad', 'Precio', 'IVA %', 'Coste de material', 'Horas', 'Método', 'Escalabilidad', 'Material', 'Acabado', 'Ubicación', 'Canales', 'Enlace', 'Campos del tipo'];
+  const head = ['Código', 'Obra', 'Producto', 'Versión', 'Estado', 'Cantidad', 'Precio', 'IVA %', 'Coste de material', 'Horas', 'Método', 'Escalabilidad', 'Material', 'Acabado', 'Ubicación', 'Canales', 'Enlace', 'Otros datos'];
   const lines = [head.map(q).join(';')];
   for (const w of st.works()) {
-    const type = st.getType(w.type);
     for (const v of st.variantsOf(w.id)) {
-      const fields = (type?.variantFields || []).filter((f) => v.fields?.[f.id] !== undefined && v.fields?.[f.id] !== '').map((f) => `${f.label}: ${[].concat(v.fields[f.id]).join(', ')}`).join(' | ');
+      const fields = st.fieldsOf(v).filter((f) => !f.core && st.isSet(v.fields?.[f.id])).map((f) => `${f.label}: ${[].concat(v.fields[f.id]).join(', ')}`).join(' | ');
       lines.push([q(v.code), q(st.workTitle(w)), q(v.supportName), q(v.label), q(st.menuName('variantStates', v.state)), q(v.onDemand ? 'bajo demanda' : v.qty ?? ''), nES(v.price), nES(v.vat), nES(v.costMat), nES(v.hours), q(METHODS[v.method]?.name), q(st.menuName('scal', st.scalOf(v))), q(v.material), q(v.finish), q(v.location), q((v.channels || []).join(', ')), q(v.url), q(fields)].join(';'));
     }
   }
@@ -50,7 +50,7 @@ function folderOf(w) { return `Diseños/${safe(st.getType(w.type)?.name || 'Sin 
 function filesFor({ printFiles }) {
   const out = [];
   for (const w of st.works()) {
-    const all = [...st.photosOf(w.id), ...st.allSamples().filter((x) => x.workId === w.id).flatMap((x) => st.samplePhotos(x.id)), ...(printFiles ? st.attachmentsOf(w.id) : [])];
+    const all = [...st.photosOf(w.id), ...st.variantsOf(w.id).flatMap((v) => st.ownPhotos(v.id)), ...st.allSamples().filter((x) => x.workId === w.id).flatMap((x) => st.samplePhotos(x.id)), ...(printFiles ? st.attachmentsOf(w.id) : [])];
     for (const f of all) out.push({ f, path: `${folderOf(w)}/${safe(f.dname || f.orig || f.id)}` });
   }
   for (const e of st.inbox()) for (const f of st.inboxPhotos(e.id)) out.push({ f, path: `Diseños/_Por ordenar/${safe(f.dname || f.orig || f.id)}` });
@@ -105,12 +105,13 @@ export function exportSheet() {
       const root = `gestor-disenos-${st.ymd()}`;
       await zip.add(`${root}/datos/gestor.json`, JSON.stringify(wrap(st.S, 'exportacion'), null, 1));
       await zip.add(`${root}/datos/obras.csv`, worksCsv());
-      await zip.add(`${root}/datos/variantes.csv`, variantsCsv());
+      await zip.add(`${root}/datos/productos.csv`, variantsCsv());
       await zip.add(`${root}/datos/muestras.csv`, samplesCsv());
       await zip.add(`${root}/datos/registro-calle.csv`, asksCsv());
       await zip.add(`${root}/datos/ventas.csv`, salesCsv());
       await zip.add(`${root}/datos/gastos.csv`, expensesCsv());
       await zip.add(`${root}/datos/proveedores.csv`, suppliersCsv());
+      for (const [n, f] of [['existencias', stockCsv], ['historial-existencias', movesCsv], ['materiales', materialsCsv], ['gastos-fijos', fixedText], ['pagos-entre-vosotros', settlesText]]) await zip.add(`${root}/datos/${n}.csv`, f());
       for (const t of st.types().filter((x) => st.S.types[x.id] && !st.S.types[x.id].del)) {
         const { packOf } = await import('./packs.js');
         await zip.add(`${root}/datos/tipos/${t.id}.json`, JSON.stringify(packOf(t), null, 1));
@@ -132,12 +133,16 @@ export function exportSheet() {
         '',
         'datos/gestor.json      Todos los datos. Se recuperan en la app: Ajustes › Copias de seguridad › Recuperar desde un archivo.',
         'datos/obras.csv        Las obras, para abrir con una hoja de cálculo (separado por punto y coma).',
-        'datos/variantes.csv    Las variantes, con precios y costes.',
+        'datos/productos.csv    Los productos, con precios y costes.',
         'datos/muestras.csv     Las muestras.',
         'datos/registro-calle.csv  Las preguntas de la calle.',
         'datos/ventas.csv       Las ventas, con lo cobrado, el IVA y lo que costaron.',
         'datos/gastos.csv       Los gastos, con las muestras incluidas.',
         'datos/proveedores.csv  Los proveedores, con sus precios, plazos y contacto.',
+        'datos/existencias.csv  Lo que hay, dónde está y cuánto vale (sirve como hoja de recuento).',
+        'datos/historial-existencias.csv  Todas las entradas y salidas.',
+        'datos/materiales.csv   Los materiales y lo que toca comprar.',
+        'datos/gastos-fijos.csv y pagos-entre-vosotros.csv  Gastos que se repiten y pagos entre los dos.',
         'datos/tipos/           Los tipos importados o cambiados, como paquetes.',
         'Web/                   Las fotos de la web. Sus textos están en gestor.json.',
         'Gastos/                Las fotos de los tiques y facturas.',
@@ -194,7 +199,7 @@ export async function catalogHtml({ scope = 'all', typeId = '', prices = true, c
       const m = costs ? st.worstMargin(v) : null;
       return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.fmtMoney(v.price))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
     }).join('');
-    const vhead = `<tr><th>Código</th><th>Variante</th><th>Estado</th><th>Cantidad</th>${prices ? `<th>Precio${s.priceWithVat ? ' (con IVA)' : ' (sin IVA)'}</th>` : ''}${costs ? '<th>Costes</th><th>Margen</th>' : ''}</tr>`;
+    const vhead = `<tr><th>Código</th><th>Producto</th><th>Estado</th><th>Cantidad</th>${prices ? `<th>Precio${s.priceWithVat ? ' (con IVA)' : ' (sin IVA)'}</th>` : ''}${costs ? '<th>Costes</th><th>Margen</th>' : ''}</tr>`;
     const imgTag = img ? `<img src="${img}" alt="" width="${forDocs ? 180 : 220}" style="max-width:${forDocs ? 180 : 220}px;height:auto">` : '';
     const factsHtml = facts.map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v)}`).join('<br>');
     parts.push(`<div class="obra">
@@ -205,7 +210,7 @@ ${vs.length ? `<table class="vt">${vhead}${vrows}</table>` : ''}
 </div>`);
   }
   const title = `Catálogo del Taller · ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-  const sub = [scope === 'sell' ? 'Obras para la tienda' : scope === 'maybe' ? 'Obras susceptibles de tienda' : scope === 'pub' ? 'Obras con variantes publicadas' : 'Todas las obras', typeId ? st.getType(typeId)?.name : '', `${list.length} obra${list.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  const sub = [scope === 'sell' ? 'Obras para la tienda' : scope === 'maybe' ? 'Obras susceptibles de tienda' : scope === 'pub' ? 'Obras con productos a la venta' : 'Todas las obras', typeId ? st.getType(typeId)?.name : '', `${list.length} obra${list.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   return { count: list.length, title, html: `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>body{font-family:Georgia,'Times New Roman',serif;color:#23201b;max-width:820px;margin:24px auto;padding:0 16px;line-height:1.45}
 h1{font-size:26px;margin:0}.sub{color:#6b6459;margin:4px 0 24px}h2{font-size:19px;margin:0 0 8px}
@@ -222,8 +227,8 @@ export function catalogSheet() {
   const s = openSheet('Catálogo', () => {
     const n = pickWorks(o).length;
     return [
-      h('p', { class: 'muted' }, 'Un documento con la foto, los datos y las variantes de cada obra. Para repasarlo con calma, imprimirlo o enseñarlo.'),
-      field('Qué obras', select([['all', 'Todas menos las personales'], ['sell', 'Solo las que son para la tienda'], ['maybe', 'Solo las susceptibles de tienda'], ['every', 'Todas, también las personales'], ['pub', 'Solo las que tienen variantes publicadas']], o.scope, { onchange: (e) => { o.scope = e.target.value; s.refresh(); } })),
+      h('p', { class: 'muted' }, 'Un documento con la foto, los datos y los productos de cada obra. Para repasarlo con calma, imprimirlo o enseñarlo.'),
+      field('Qué obras', select([['all', 'Todas menos las personales'], ['sell', 'Solo las que son para la tienda'], ['maybe', 'Solo las susceptibles de tienda'], ['every', 'Todas, también las personales'], ['pub', 'Solo las que tienen productos a la venta']], o.scope, { onchange: (e) => { o.scope = e.target.value; s.refresh(); } })),
       field('Tipo', select([['', 'Todos'], ...st.types().map((t) => [t.id, t.name])], o.typeId, { onchange: (e) => { o.typeId = e.target.value; s.refresh(); } })),
       toggle('Con precios', o.prices, null, (on) => { o.prices = on; }),
       toggle('Con costes y márgenes', o.costs, 'Solo para vosotros: no lo enseñéis fuera', (on) => { o.costs = on; }),

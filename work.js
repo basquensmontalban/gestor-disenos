@@ -1,15 +1,15 @@
-// Ficha de una obra: datos comunes, campos del tipo, variantes, fotos, archivos, textos e historial.
+// Ficha de una obra: datos comunes, sus productos, campos del tipo, fotos, archivos, textos e historial.
 import * as st from './store.js';
 import * as g from './google.js';
 import { blobGet } from './db.js';
 import { D, setDeviceIn } from './device.js';
-import { METHODS, SCAL_LEVELS, VARIANT_STATES, DESTS, SELL, VATS } from './types.js';
+import { DESTS, SELL } from './types.js';
 import { fmtSize } from './media.js';
-import { addPhotos, addAttachments, looksLikePhoto, thumbImg, openPhoto, openFile, checkBadge } from './files.js';
+import { addPhotos, addAttachments, looksLikePhoto, thumbImg, openPhoto, openFile, checkBadge, scansOf, scanButtons, scanHint } from './files.js';
 import { streetSection } from './street.js';
-import { shopBlock } from './shop.js';
-import { openSale } from './economy.js';
-import { sampleRow, newSample, openSample } from './samples.js';
+import { productsBlock } from './products.js';
+import { phaseName, usesPhases, classify } from './phases.js';
+export { openProduct as openVariant } from './products.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, suggestInput, tagsInput, fmtDateTime, nav, setKids } from './ui.js';
 
 const YN = [['si', 'Sí'], ['no', 'No']];
@@ -17,7 +17,7 @@ const YNU = [['si', 'Sí'], ['no', 'No'], ['unknown', 'Sin comprobar']];
 const DATE_RE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
 // Control para un campo de un paquete de tipo.
-export function fieldCtl(def, value, onChange, scope, typeId) {
+export function fieldCtl(def, value, onChange, scope, typeId, options = null) {
   switch (def.kind) {
     case 'long': {
       const t = h('textarea', { class: 'inp' }, value ?? '');
@@ -43,7 +43,7 @@ export function fieldCtl(def, value, onChange, scope, typeId) {
     case 'ynu': return chips(YNU, value || '', onChange);
     case 'choice': return def.options.length <= 6 ? chips(def.options, value || '', onChange) : select([['', '—'], ...def.options.map((o) => [o, o])], value, { onchange: (e) => onChange(e.target.value) });
     case 'multi': return chips(def.options, value || [], onChange, { multi: true });
-    case 'suggest': return suggestInput(value, st.suggestions(`${scope}:${def.id}`, typeId), onChange);
+    case 'suggest': return suggestInput(value, options || st.suggestions(`${scope}:${def.id}`, typeId), onChange);
     default: {
       const i = inp({ value: value ?? '' });
       i.addEventListener('change', () => onChange(i.value.trim()));
@@ -52,7 +52,7 @@ export function fieldCtl(def, value, onChange, scope, typeId) {
   }
 }
 
-function section(key, title, extra, ...kids) {
+export function section(key, title, extra, ...kids) {
   const d = h('details', { class: 'sec', open: !!D.open[key] },
     h('summary', {}, icon('chevron'), title, extra ? h('small', {}, extra) : null),
     h('div', { class: 'sec-body' }, kids));
@@ -63,14 +63,13 @@ function section(key, title, extra, ...kids) {
 const whoDots = (ids) => (ids || []).map((id) => st.person(id)).filter(Boolean).map((p) => h('span', { class: 'who', style: `background:${p.color}`, title: p.name }));
 
 // Lo que enseñan las fichas, para saber si hay algo nuevo que dibujar (las marcas internas no cuentan).
-const sigOf = (...x) => JSON.stringify(x, (k, v) => (['u', 'eb', 'folderId', 'folderName', 'folderParent', 'dparent'].includes(k) ? undefined : v));
+export const sigOf = (...x) => JSON.stringify(x, (k, v) => (['u', 'eb', 'folderId', 'folderName', 'folderParent', 'dparent'].includes(k) ? undefined : v));
 const workSig = (id) => {
   const w = st.getWork(id);
   if (!w) return '';
   const vs = st.variantsOf(id);
   return sigOf(w, vs, vs.map((v) => st.samplesOf(v.id)), st.photosOf(id), st.attachmentsOf(id), st.alive(st.S.asks).filter((a) => a.workId === id), st.getType(w.type), st.people(), st.S.settings);
 };
-const variantSig = (vid) => { const v = st.getVariant(vid); return v ? sigOf(v, st.getWork(v.workId), st.samplesOf(vid), st.photosOf(v.workId), st.getType(st.getWork(v.workId)?.type), st.people(), st.S.settings) : ''; };
 
 // ── Ficha ──────────────────────────────────────────────────
 let cur = null;
@@ -218,17 +217,7 @@ export function openWork(id) {
       st.shownFields(type.workFields, w.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, w.fields?.[def.id], (v) => save({ fields: { [def.id]: v } }, type.letterBy?.field === def.id || st.drivesFields(type.workFields, def.id)), 'wf', type.id), def.hint))) : null;
 
     const vs = st.variantsOf(id);
-    const variantes = section('variantes', 'Variantes', vs.length ? String(vs.length) : 'lo que se vende',
-      vs.map((v) => {
-        const m = st.worstMargin(v);
-        return h('button', { class: 'vcard', onclick: () => openVariant(v.id, () => s.refresh(true)) },
-          h('div', { class: 'row-main' },
-            h('div', { class: 'row-title' }, v.code, ' · ', v.supportName, v.label ? ' · ' + v.label : ''),
-            h('div', { class: 'row-sub' }, [st.menuName('variantStates', v.state), v.onDemand ? 'bajo demanda' : v.qty !== null && v.qty !== undefined ? `${v.qty} ud.` : '', st.scalOf(v) ? 'escalable: ' + st.menuName('scal', st.scalOf(v)).toLowerCase() : ''].filter(Boolean).join(' · '))),
-          h('div', { class: 'price' }, st.fmtMoney(v.price), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null));
-      }),
-      h('button', { class: 'btn block', onclick: addVariant }, icon('plus'), 'Añadir variante'),
-    );
+    const productos = section('productos', 'Productos', vs.length ? String(vs.length) : 'lo que se vende', productsBlock(id, () => s.refresh(true), (v) => save({ type: v }, true)));
 
     const photos = st.photosOf(id);
     const coverId = st.coverOf(w)?.id;
@@ -237,9 +226,12 @@ export function openWork(id) {
         photos.map((f) => h('button', { class: 'pth', onclick: () => openPhoto(f.id, { onChange: () => s.refresh(true) }) },
           h('span', { class: 'ph' }, icon('image')), thumbImg(f),
           f.id === coverId ? h('span', { class: 'star', title: 'Foto principal' }, icon('star')) : null,
-          !f.driveId ? h('span', { class: 'pend', title: 'Pendiente de subir a Drive' }, icon('cloud')) : null)),
+          !f.driveId ? h('span', { class: 'pend', title: 'Pendiente de subir a Drive' }, icon('cloud')) : null,
+          f.phase && usesPhases(w) ? h('span', { class: 'phase' }, phaseName(f.phase)) : null)),
         h('button', { class: 'pth add', onclick: pickPhotos }, icon('plus'), 'Fotos')),
-      h('p', { class: 'hint' }, 'Se guardan reducidas. Los originales, en vuestro álbum de Google Fotos.'),
+      photos.length && usesPhases(w) ? h('button', { class: 'linkbtn', onclick: () => classify({ workId: id }) }, 'Cambiar las fases') : null,
+      h('p', { class: 'hint' }, usesPhases(w) && st.S.settings.phaseKeep !== false ? 'Se guardan reducidas. De los dibujos se guarda también el original.' : 'Se guardan reducidas. Los originales, en vuestro álbum de Google Fotos.'),
+      scansOf(id).map((f) => h('div', { class: 'scanbox' }, h('b', {}, 'Escaneo'), h('small', { class: 'muted' }, ' ' + (f.dname || f.orig)), scanButtons(f), h('p', { class: 'hint' }, scanHint(f)))),
     );
 
     const atts = st.attachmentsOf(id);
@@ -279,21 +271,9 @@ export function openWork(id) {
       } }, icon('trash'), 'Papelera'));
 
     setTimeout(fillHead, 0);
-    return [headEl, h('div', { class: 'ftitle' }, name), general, tipo, variantes, fotos, archivos, calle, textos, notas, footer,
+    return [headEl, h('div', { class: 'ftitle' }, name), productos, fotos, general, tipo, archivos, calle, textos, notas, footer,
       w.origin ? h('p', { class: 'hint' }, 'Importada de: ' + w.origin) : null,
       h('p', { class: 'hint' }, `Creada el ${fmtDateTime(w.c)}${st.person(w.by) ? ' por ' + st.person(w.by).name : ''}`)];
-  }
-
-  function addVariant() {
-    const w = st.getWork(id);
-    const type = st.getType(w.type);
-    const sups = (type?.supports || []).filter((x) => !x.hidden);
-    const make = (code) => { const v = st.createVariant(id, code); p?.close(); s.refresh(true); if (v) openVariant(v.id, () => s.refresh(true)); };
-    if (!sups.length) return make(null);
-    const p = openSheet('¿Qué variante?', () => [
-      h('p', { class: 'muted' }, 'Cada variante es una cosa que se puede vender. Viene con sus valores habituales ya puestos.'),
-      sups.map((x) => h('button', { class: 'btn block', onclick: () => make(x.code) }, x.name, h('small', { class: 'muted', style: 'margin-left:8px' }, `${w.code || ''}-${x.code}`))),
-    ]);
   }
 
   const s = openSheet('', build, { live: true, side: true, sig: () => workSig(id), onClose: () => { cur = null; nav.rerender?.(); } });
@@ -338,97 +318,13 @@ function thumbImgNow(file, onclick) {
   return img;
 }
 
-// ── Variante ───────────────────────────────────────────────
-export function openVariant(vid, onClose) {
-  const first = st.getVariant(vid);
-  if (!first) return;
-  const upd = (patch, rebuild = false) => { st.updateVariant(vid, patch); if (rebuild) s.refresh(); else fillMargin(); };
-  let marginEl = null;
-  // Apunta la venta en Economía con el precio y los costes de la variante, y baja las existencias.
-  function sold() {
-    const x = st.sellOne(vid);
-    if (!x) return;
-    s.refresh();
-    const v = st.getVariant(vid);
-    toast(v?.onDemand ? 'Venta apuntada' : `Vendida una. Quedan ${v?.qty ?? 0}`, { action: 'Ver la venta', ms: 7000, onAction: () => openSale(x.id, () => s.refresh()) });
-  }
-  function fillMargin() {
-    const v = st.getVariant(vid);
-    if (!v || !marginEl) return;
-    const ms = st.marginsOf(v);
-    if (!ms.length) { setKids(marginEl, h('div', { class: 'mrg' }, 'Pon el precio y los costes para ver el margen.')); return; }
-    const parts = (m) => [
-      `precio sin IVA ${st.fmtMoney(m.net)}`,
-      m.mat ? `material ${st.fmtMoney(m.mat)}` : '',
-      m.labor ? `mano de obra ${st.fmtMoney(m.labor)}` : '',
-      m.fee ? `comisión ${st.fmtMoney(m.fee)}` : '',
-      m.ship ? `envío ${st.fmtMoney(m.ship)}` : '',
-      m.reserve ? `reserva ${st.fmtMoney(m.reserve)}` : '',
-    ].filter(Boolean).join(' − ');
-    setKids(marginEl, 
-      ms.map((m) => h('div', { class: 'mrg ' + m.level },
-        h('b', {}, `${m.channel ? m.channel + ': ' : 'Margen: '}${st.fmtMoney(m.margin)} (${m.pct} %)`),
-        h('div', {}, parts(m)))),
-      ms[0].hoursIgnored ? h('p', { class: 'hint' }, 'Las horas no cuentan todavía: falta la tarifa por hora en Ajustes › Números.') : null,
-      !ms[0].channel ? h('p', { class: 'hint' }, 'Sin comisiones ni envío: elige abajo dónde se vende para verlo por canal.') : null);
-  }
-  const s = openSheet('', (sh) => {
-    const v = st.getVariant(vid);
-    if (!v) return null;
-    const w = st.getWork(v.workId);
-    const type = st.getType(w?.type);
-    sh.title.replaceChildren(h('span', { class: 'codechip' }, v.code), ' ', v.supportName);
-    const text = (key, props = {}) => { const i = inp({ value: v[key] ?? '', ...props }); i.addEventListener('change', () => upd({ [key]: i.value.trim() })); return i; };
-    const number = (key, unit) => { const i = numInput(v[key]); i.addEventListener('change', () => { const n = num(i.value); upd({ [key]: n === null || isNaN(n) ? null : n }); }); return h('div', { class: 'inline' }, i, unit ? h('span', { class: 'unit' }, unit) : null); };
-    marginEl = h('div');
-    fillMargin();
-    const warn = w ? st.warningsFor(w).filter((t) => t.startsWith(v.code + ':')) : [];
-    const sups = (type?.supports || []).filter((x) => !x.hidden || x.code === v.support);
-    return [
-      warn.map((t) => h('div', { class: 'note-box' }, t)),
-      sups.length ? field('Soporte', chips(sups.map((x) => [x.code, x.name]), v.support, (c) => upd({ support: c }, true), { allowNone: false })) : null,
-      field('Variante', text('label', { placeholder: 'Color, tallas, tamaño… («blanca, S–XL»)' })),
-      field('Estado', chips(VARIANT_STATES, v.state, (x) => upd({ state: x }, true), { allowNone: false })),
-      h('h3', {}, 'Muestras', st.samplesOf(vid).length ? h('small', { class: 'muted', style: 'font-weight:400;margin-left:6px' }, String(st.samplesOf(vid).length)) : null),
-      st.samplesOf(vid).map((x) => sampleRow(x, () => openSample(x.id, () => s.refresh()))),
-      h('button', { class: 'btn block', style: 'margin:8px 0 14px', onclick: () => newSample(vid, () => s.refresh()) }, icon('plus'), 'Apuntar una muestra'),
-      h('div', { class: 'grid2' },
-        field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', number('price', '€')),
-        field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }) }), 'Propuesto según autor y soporte')),
-      h('div', { class: 'grid2' },
-        field('Coste de material', number('costMat', '€'), v.onDemand ? 'Lo que cobra el proveedor' : null),
-        field('Mano de obra', number('hours', 'h'))),
-      marginEl,
-      toggle('Bajo demanda', !!v.onDemand, 'Sin stock: se produce al venderse', (on) => upd({ onDemand: on, qty: on ? null : v.qty }, true)),
-      v.onDemand ? null : h('div', { class: 'grid2', style: 'margin-top:10px' },
-        field('Cantidad', number('qty', 'ud.')),
-        field(' ', h('button', { class: 'btn', disabled: !(+v.qty > 0), onclick: () => sold() }, 'Vendida una'))),
-      v.onDemand ? h('button', { class: 'btn block', style: 'margin:10px 0', onclick: () => sold() }, icon('euro'), 'Apuntar una venta') : null,
-      v.onDemand ? null : field('Ubicación', suggestInput(v.location, st.suggestions('location'), (x) => upd({ location: x }), { placeholder: 'Taller, casa, en depósito en…' })),
-      field('Material', suggestInput(v.material, st.suggestions('material', type?.id), (x) => upd({ material: x }))),
-      field('Acabado', suggestInput(v.finish, st.suggestions('finish', type?.id), (x) => upd({ finish: x }))),
-      field('Dónde se vende', chips(st.S.settings.channels || [], v.channels || [], (x) => upd({ channels: x }), { multi: true }), 'Las comisiones y el envío de cada canal se ponen en Ajustes › Números'),
-      field('Método de producción', select(Object.entries(METHODS).map(([k, m]) => Object.assign([k, m.name], { off: m.off })), v.method, { onchange: (e) => upd({ method: e.target.value, scal: null }, true) })),
-      field('Escalabilidad', select([['', `Automática: ${st.menuName('scal', METHODS[v.method]?.scal) || '—'}`], ...SCAL_LEVELS], v.scal || '', { onchange: (e) => upd({ scal: e.target.value || null }) })),
-      st.shownFields(type?.variantFields, v.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, v.fields?.[def.id], (x) => upd({ fields: { [def.id]: x } }, !!(def.warnIfSelling || def.warnIfPublishing)), 'vf', type.id), def.hint)),
-      shopBlock(vid, () => s.refresh()),
-      field('Enlace', text('url', { type: 'url', placeholder: 'Dirección de la publicación, si la hay' })),
-      h('fieldset', {}, h('legend', {}, 'Ficha lista'),
-        [['fotos', 'Fotos'], ['ficha', 'Ficha técnica'], ['gpsr', 'Datos GPSR']].map(([k, t]) => toggle(t, !!v.ready?.[k], null, (on) => upd({ ready: { ...(st.getVariant(vid).ready || {}), [k]: on } })))),
-      h('div', { class: 'btn-row', style: 'margin-top:14px' },
-        h('button', { class: 'btn small', onclick: () => { const c = st.duplicateVariant(vid); s.close(); if (c) openVariant(c.id, onClose); } }, icon('copy'), 'Duplicar'),
-        h('button', { class: 'btn small danger', onclick: () => { const copy = st.deleteVariant(vid); s.close(); toast('Variante eliminada', { action: 'Deshacer', onAction: () => { st.restoreVariant(copy); onClose?.(); } }); } }, icon('trash'), 'Eliminar')),
-    ];
-  }, { live: true, sig: () => variantSig(vid), onClose: () => onClose?.() });
-}
-
 // ── Historial de la ficha ──────────────────────────────────
 function historySheet(workId, onChange) {
   const restore = (ch) => {
     const f = ch.f;
     if (f.startsWith('v.')) {
       const [, vid, ...rest] = f.split('.');
-      if (!st.getVariant(vid)) return toast('Esa variante ya no existe');
+      if (!st.getVariant(vid)) return toast('Ese producto ya no existe');
       if (rest[0] === 'fields') st.updateVariant(vid, { fields: { [rest[1]]: ch.old } }); else st.updateVariant(vid, { [rest[0]]: ch.old });
     } else if (f.startsWith('fields.')) st.updateWork(workId, { fields: { [f.slice(7)]: ch.old } });
     else st.updateWork(workId, { [f]: ch.old });

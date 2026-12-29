@@ -4,9 +4,12 @@ import * as g from './google.js';
 import { D, setDevice, setDeviceIn, resetDevice, tabOrder } from './device.js';
 import { VERSION } from './version.js';
 import { cfg, putCfg, printSupports } from './checks.js';
+import { scanBox } from './files.js';
 import { exportAsksCsv } from './street.js';
+import { phases, phasesPage } from './phases.js';
+import { productsPage } from './products.js';
 import { previewPack, editType, PACK_KIND } from './packs.js';
-import { reviewImport, WORKS_KIND } from './importer.js';
+import { reviewImport, WORKS_KIND, reviewSuppliers, SUPPLIERS_KIND } from './importer.js';
 import { menusPage } from './lists.js';
 import { exportSheet, catalogSheet, exportInfo } from './exporter.js';
 import { shopSheet, shopVariants, shopState } from './shop.js';
@@ -17,7 +20,7 @@ const card = (title, ...kids) => h('div', { class: 'card' }, title ? h('h3', {},
 // Las páginas de Ajustes. «status» es lo que se ve en el índice sin entrar.
 const PAGES = () => {
   const S = st.S.settings, ppl = st.people(), n = st.trashedWorks().length + st.trashedFiles().length;
-  const on = ['samples', 'sup', 'nums', 'eco', 'web'].filter((t) => D.tabs?.[t] !== false).length;
+  const on = ['stock', 'samples', 'sup', 'nums', 'eco', 'web'].filter((t) => D.tabs?.[t] !== false).length;
   const err = g.sync.error || st.meta.fileError || st.meta.backupError;
   return [
     ['Datos y cuenta', [
@@ -30,14 +33,17 @@ const PAGES = () => {
       ['pestanas', 'grid', 'Pestañas', `${on + 2} a la vista`]]],
     ['Vuestros datos', [
       ['menus', 'filter', 'Menús y listas', 'Opciones, etiquetas, temáticas, categorías…'],
+      ['productos', 'grid', 'Productos', 'Casillas, proveedores y datos de partida de cada uno'],
       ['tipos', 'palette', 'Tipos de obra', st.types().map((t) => t.short || t.name).join(', ')],
       ['personas', 'star', 'Personas', ppl.map((p) => p.name).join(' y ') || 'Nadie todavía']]],
     ['Dinero y venta', [
       ['numeros', 'table', 'Números', S.hourRate ? `${st.fmtMoney(S.hourRate)}/h, reserva ${st.fmtNum(S.reserve || 0)} %` : 'Falta la tarifa por hora'],
       ['canales', 'euro', 'Canales de venta', (S.channels || []).join(', ')],
+      ['existencias', 'box', 'Existencias', `Avisa cuando quedan ${S.lowStock ?? 2} o menos`],
       ['tienda', 'link', 'Tienda online', 'Enviar productos y traer ventas']]],
     ['Archivos', [
       ['fotos', 'image', 'Fotos y archivos', `${S.photoMax} px, ${S.rename ? 'se renombran' : 'sin renombrar'}`],
+      ['fases', 'images', 'Fases de las imágenes', phases().map((x) => x[1]).join(', ')],
       ['comprobaciones', 'check', 'Comprobaciones', { always: 'Al subir cada archivo', manual: 'Solo con el botón', off: 'Apagadas' }[cfg().mode]]]],
     ['La app', [['app', 'history', 'Versión y actualizaciones', `Versión ${VERSION}`]]],
   ];
@@ -98,7 +104,7 @@ export function renderSettings(main) {
 }
 
 // Pestañas de abajo: cuáles se ven y en qué orden (de este aparato).
-const TAB_NAMES = { works: 'Diseños', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
+const TAB_NAMES = { works: 'Diseños', stock: 'Existencias', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
 function tabRows() {
   const o = tabOrder();
   const move = (i, d) => { const l = [...o]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); setDevice({ tabOrder: l }); nav.applyChrome(); };
@@ -176,8 +182,10 @@ function pageOf(id) {
       toggle('Botón «＋1» en las tarjetas', D.askButton, 'Para apuntar desde la galería que alguien ha preguntado por una obra', (on) => setDevice({ askButton: on })),
     ),
 
-    pestanas: () => card('', h('p', { class: 'muted' }, 'Las de la barra de abajo, en este aparato. Ajustes va siempre al final.'), tabRows()),
+    pestanas: () => card('', h('p', { class: 'muted' }, 'Las de la barra de abajo, en este aparato. Ajustes va siempre al final. En el móvil se ven las cuatro primeras; las demás, en «Más».'), tabRows()),
     menus: () => card('', menusPage(editType)),
+    productos: () => card('', productsPage()),
+    fases: () => card('', phasesPage()),
     personas: () => card('',
       h('p', { class: 'muted' }, 'Común a todos los aparatos. De aquí salen los avisos de IVA, cesión de derechos y originales.'),
       st.people().map((p) => h('button', { class: 'row', style: 'margin-bottom:6px', onclick: () => personSheet(p.id) },
@@ -255,14 +263,23 @@ function pageOf(id) {
       sSel('Tamaño de las fotos al subir', [[1280, '1.280 px (más ligeras)'], [1600, '1.600 px (recomendado)'], [2048, '2.048 px'], [3000, '3.000 px']], 'photoMax', 'Lado largo. Los originales se quedan en vuestro álbum de Google Fotos.'),
       sSel('Calidad de las fotos', [[0.7, '70 %'], [0.8, '80 % (recomendado)'], [0.9, '90 %']], 'photoQ'),
       toggle('Renombrar los archivos al subir', S.rename, 'código_nombre_rol_versión, p. ej. D001_zorro_oscura_v02.png', (on) => st.putSettings({ rename: on })),
+      h('h3', {}, 'Descargar escaneos'),
+      field('Tamaño recomendado', select([['', `Automático: ${scanBox().map((x) => x.toLocaleString('es-ES')).join(' × ')} px`], [3000, 'Lado largo de 3.000 px'], [3508, 'Lado largo de 3.508 px (A4 a 300 ppp)'], [4961, 'Lado largo de 4.961 px (A3 a 300 ppp)']], S.scanLong || '', { onchange: (e) => st.putSettings({ scanLong: +e.target.value || null }) }), 'El automático cubre el soporte que más píxeles pide en Comprobaciones. Nunca se amplía el original.'),
+      sSel('Peso máximo del JPG', [[5, '5 MB (LaTostadora)'], [10, '10 MB'], [20, '20 MB (Shopify)']], 'scanMB', 'Si pesa más, baja un poco la calidad hasta que cabe.'),
       space,
+    ),
+
+    existencias: () => card('',
+      sSel('Avisar cuando queden', [[-1, 'No avisar'], [0, 'Solo cuando se agote'], [1, '1 o menos'], [2, '2 o menos'], [3, '3 o menos'], [5, '5 o menos'], [10, '10 o menos']], 'lowStock', 'Para las piezas que se repiten. Cada una puede llevar su propio número, y las únicas no avisan.'),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn small', onclick: () => import('./stock.js').then((x) => x.placesSheet()) }, 'Lugares'), h('button', { class: 'btn small', onclick: () => import('./stock.js').then((x) => x.filesSheet()) }, 'Exportar, cargar y copias de las existencias')),
+      h('p', { class: 'hint' }, 'Los motivos de cada movimiento, las clases de material y las unidades se cambian en Menús y listas.'),
     ),
 
     comprobaciones: () => card('',
       h('p', { class: 'muted' }, 'Para los archivos de impresión (los marcados «clara» u «oscura») y los escaneos. Informan, pero nunca impiden subir un archivo.'),
       field('Cuándo se comprueba', select([['always', 'Siempre, al subir el archivo'], ['manual', 'Solo cuando lo pida con el botón'], ['off', 'Nunca']], C.mode, { onchange: (e) => putCfg({ mode: e.target.value }) })),
       C.mode !== 'off' ? [
-        toggle('Tamaño mínimo', C.size, 'En píxeles, según para qué soporte sea el archivo', (on) => putCfg({ size: on })),
+        toggle('Tamaño mínimo', C.size, 'En píxeles, según para qué producto sea el archivo', (on) => putCfg({ size: on })),
         C.size ? st.types().flatMap((t) => printSupports(t).map((sp) => sizeRow(t, sp))) : null,
         toggle('Fondo transparente', C.alpha, 'En prendas, un fondo de color se imprime tal cual', (on) => putCfg({ alpha: on })),
         toggle('Perfil de color sRGB', C.srgb, 'Avisa si el archivo lleva otro perfil', (on) => putCfg({ srgb: on })),
@@ -332,7 +349,7 @@ function personSheet(id) {
   });
 }
 
-// Canal de venta: nombre, comisión y envío. Renombrarlo lo cambia también en las variantes que lo usan.
+// Canal de venta: nombre, comisión y envío. Renombrarlo lo cambia también en los productos que lo usan.
 function channelSheet(name) {
   const S = st.S.settings;
   const cfg = { pct: null, fixed: null, ship: null, platform: name ? st.isPlatform(name) : true, ...(name ? S.channelCfg?.[name] || {} : {}) };
@@ -350,6 +367,7 @@ function channelSheet(name) {
     field('Cantidad fija por venta', numF('fixed', '€')),
     field('Envío a vuestro cargo', numF('ship', '€'), 'Lo que os cuesta enviar cada venta, si no lo paga el cliente'),
     toggle('Es una plataforma', !!cfg.platform, 'Etsy, Wallapop…: informan a Hacienda de lo que se vende en ellas. Apagado, vendéis vosotros', (on) => { cfg.platform = on; }),
+    toggle('Paga más tarde', name ? st.paysLater(name) : false, 'Sus ventas entran como «falta cobrarla» hasta que llega el dinero', (on) => { cfg.later = on; }),
     h('button', { class: 'btn primary block', onclick: () => {
       if (!newName) return toast('Escribe un nombre');
       const list = S.channels || [];
@@ -357,13 +375,13 @@ function channelSheet(name) {
       const channels = name ? list.map((c) => (c === name ? newName : c)) : [...list, newName];
       const channelCfg = { ...(S.channelCfg || {}) };
       if (name && name !== newName) { delete channelCfg[name]; st.renameChannel(name, newName); }
-      channelCfg[newName] = { pct: cfg.pct, fixed: cfg.fixed, ship: cfg.ship, platform: cfg.platform };
+      channelCfg[newName] = { pct: cfg.pct, fixed: cfg.fixed, ship: cfg.ship, platform: cfg.platform, ...(cfg.later === undefined ? {} : { later: cfg.later }) };
       st.putSettings({ channels, channelCfg });
       s.close();
       nav.rerender();
     } }, 'Guardar'),
     name ? h('button', { class: 'btn block danger', onclick: async () => {
-      if (!(await confirmSheet(`¿Quitar el canal «${name}»?`, 'Las variantes que lo tenían marcado dejarán de mostrarlo.', { ok: 'Quitar', danger: true }))) return;
+      if (!(await confirmSheet(`¿Quitar el canal «${name}»?`, 'Los productos que lo tenían marcado dejarán de mostrarlo.', { ok: 'Quitar', danger: true }))) return;
       const channelCfg = { ...(S.channelCfg || {}) };
       delete channelCfg[name];
       st.putSettings({ channels: (S.channels || []).filter((c) => c !== name), channelCfg });
@@ -501,15 +519,16 @@ async function localBackupsSheet() {
 }
 
 // Un archivo de Claude: paquete de tipo, fichas o, si es una copia, se avisa de dónde recuperarla.
-async function importAny() {
+export async function importAny() {
   const f = await pickFile('application/json,.json,text/plain');
   if (!f) return;
   let j;
   try { j = JSON.parse((await f.text()).replace(/^\ufeff/, '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return toast('El archivo no es un JSON válido. Pedid a Claude que lo genere otra vez.', { ms: 6000 }); }
   if (j?.kind === PACK_KIND) previewPack(j, { onDone: () => nav.rerender() });
   else if (j?.kind === WORKS_KIND) reviewImport(j);
+  else if (j?.kind === SUPPLIERS_KIND) reviewSuppliers(j);
   else if (j?.kind === 'backup' || (j?.works && j?.settings)) toast('Es una copia de seguridad: se recupera en Copias de seguridad › Recuperar desde un archivo.', { ms: 7000 });
-  else toast('No es un archivo del gestor de diseños (falta «kind»: type-pack o works).', { ms: 7000 });
+  else toast('No es un archivo del gestor de diseños (falta «kind»: type-pack, works o suppliers).', { ms: 7000 });
 }
 
 async function importFile() {

@@ -2,14 +2,20 @@
 import { kvGet, kvSet, kvSetMany } from './db.js';
 import { mergeRecord, merge3, eq } from './merge3.js';
 import { BUILTIN_TYPES, METHODS, DEFAULT_CHANNELS, DEFAULT_TAGS, SUPPLIER_MAKES, OWN_CHANNELS, DECISIONS, ASK_WHO, ASK_REACTIONS } from './types.js';
+import { anyField, fieldsOf, valueOf, renameMake } from './kinds.js';
 import { applyMenus, menu, menuItems } from './menus.js';
 export { DECISIONS, ASK_WHO, ASK_REACTIONS };
 export { menuName } from './menus.js';
+import { seedMoves, adoptOldQty, recount, dropCache, renamePlace, setCount, pickPlace, afterStock, paysLater } from './ledger.js';
+export * from './ledger.js';
+export * from './kinds.js';
+export * from './options.js';
+import { asCombo, comboLabel } from './options.js';
 
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
 export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'notes'];
 
@@ -34,13 +40,16 @@ const DEFAULT_SETTINGS = {
   backupKeep: 30,       // copias automáticas que se guardan (más la primera de cada mes)
   photoMax: 1600,       // lado largo de las fotos al subir (px)
   photoQ: 0.8,          // calidad JPEG
+  scanMB: 20,           // peso máximo del JPG recomendado de un escaneo
   rename: true,         // renombrar los archivos al subir: código_nombre_rol_versión
   priceWithVat: true,   // los precios se escriben con IVA incluido
   hourRate: null,       // tarifa por hora de mano de obra (€)
   reserve: 5,           // reserva para cambios y devoluciones (% del precio sin IVA)
   marginGood: 30,       // margen en verde a partir de este %
   marginMid: 10,        // en naranja a partir de este %; por debajo, rojo
-  channelCfg: {},       // por canal: { pct: comisión %, fixed: € por venta, ship: € de envío a vuestro cargo }
+  channelCfg: {},       // por canal: { pct: comisión %, fixed: € por venta, ship: € de envío a vuestro cargo, later: paga más tarde }
+  lowStock: 2,          // avisar cuando queden estas unidades o menos
+  placeCfg: {},         // por sitio: { away: lo que hay ahí no se ofrece en la web }
   channels: DEFAULT_CHANNELS,
   tags: DEFAULT_TAGS,
 };
@@ -107,6 +116,8 @@ function ensure() {
   S.backupInfo = S.backupInfo || { last: 0, by: '', u: 0 };
   S.v = SCHEMA;
   fixCodes();
+  seedMoves(S);
+  recount();
 }
 
 // Al cambiar de cuenta esta ventana deja de escribir: lo que tiene en memoria es de la cuenta anterior.
@@ -118,6 +129,7 @@ export async function flush() { if (frozen) return; await kvSet('state', S); awa
 
 // Guarda y avisa a la interfaz. local=true marca que hay cambios por subir.
 export function commit({ local = true } = {}) {
+  dropCache();
   if (frozen) return;
   if (local) meta.dirty = true;
   kvSet('state', S);
@@ -164,9 +176,15 @@ export function replaceAll(data) {
     for (const f of Object.values(S.files || {})) if (f.ecoId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
   }
   if (!data.suppliers) fresh.suppliers = clone(S.suppliers || {});   // y con los proveedores
+  // Una copia anterior al historial de existencias: empieza de nuevo con las cantidades de la copia; lo demás se conserva.
+  if (!data.moves) {
+    for (const k of ['materials', 'fixed', 'settles']) fresh[k] = clone(S[k] || {});
+    fresh.moves = Object.fromEntries(alive(S.moves).filter((m) => m.matId).map((m) => [m.id, clone(m)]));
+    seedMoves(fresh);
+  }
   for (const k of COLLECTIONS) {
     fresh[k] = fresh[k] || {};
-    for (const id of Object.keys(S[k] || {})) if (!fresh[k][id]) fresh[k][id] = { id, del: true };
+    for (const id of Object.keys(S[k] || {})) if (!fresh[k][id]) fresh[k][id] = k === 'expenses' && id.startsWith('fijo-') && fresh.fixed?.[S[k][id].fixedId] ? clone(S[k][id]) : { id, del: true };
     for (const r of Object.values(fresh[k])) r.u = t;
   }
   const counters = { ...(fresh.counters || {}) };
@@ -226,6 +244,7 @@ export function wordItems(key) {
 export function addWord(key, w) { if (!wordItems(key).some((x) => norm(x.label) === norm(w))) putWords(key, [...wordBase(key), w]); }
 // to = '' la quita de todas partes. Si «to» ya existe, se juntan.
 export function renameWord(key, from, to) {
+  if (key === 'makes') renameMake(from, to);
   const [col, list] = WORD_OF[key];
   const t = now();
   const swap = (arr) => [...new Set(arr.map((x) => (x === from ? to : x)).filter(Boolean))];
@@ -236,6 +255,7 @@ export function renameWord(key, from, to) {
     if (key === 'makes' && (r.offers || []).some((o) => o.what === from)) { r.offers = r.offers.map((o) => (o.what === from ? { ...o, what: to } : o)); hit = true; }
     if (hit) r.u = t;
   }
+  if (key === 'location') renamePlace(from, to);
   putWords(key, swap(wordBase(key)));
 }
 // Cambia un valor de una lista de un tipo de obra (estado, opción de un campo o rol de archivo) y en lo que ya lo usa.
@@ -315,10 +335,18 @@ export const personNames = (ids) => (ids || []).map((id) => person(id)?.name).fi
 
 // ── Tipos (paquetes) ───────────────────────────────────────
 // Los de partida viven en el código; los importados o personalizados, en los datos compartidos.
-export const getType = (id) => (id && S.types[id] && !S.types[id].del ? S.types[id] : BUILTIN_TYPES[id] || null);
+export const getType = (id) => (id && S.types[id] && !S.types[id].del ? withNew(S.types[id]) : BUILTIN_TYPES[id] || null);
+// Un tipo de fábrica cambiado por vosotros recibe también los productos que traiga una versión nueva (los que no queráis se ocultan).
+const grown = new WeakMap();
+function withNew(t) {
+  const miss = t.packVersion ? [] : (BUILTIN_TYPES[t.id]?.supports || []).filter((x) => !(t.supports || []).some((y) => y.code === x.code));
+  if (!miss.length) return t;
+  if (!grown.has(t)) grown.set(t, { ...t, supports: [...(t.supports || []), ...miss] });
+  return grown.get(t);
+}
 export function types() {
   const map = { ...BUILTIN_TYPES };
-  for (const t of alive(S.types)) map[t.id] = t;
+  for (const t of alive(S.types)) map[t.id] = withNew(t);
   return Object.values(map);
 }
 // Guarda un tipo importado o editado (los de partida quedan como «personalizados»).
@@ -493,12 +521,13 @@ export function purgeWork(id) {
   if (w.folderId) meta.driveTrash.push(w.folderId);
   for (const v of alive(S.variants)) if (v.workId === id) S.variants[v.id] = { id: v.id, del: true, u: t };
   for (const f of alive(S.files)) if (f.workId === id) { if (f.driveId && !w.folderId) meta.driveTrash.push(f.driveId); S.files[f.id] = { id: f.id, del: true, u: t }; }
+  for (const m of alive(S.moves)) if (m.variantId && S.variants[m.variantId]?.del) S.moves[m.id] = { id: m.id, del: true, u: t };
   for (const l of alive(S.log)) if (l.ref === id) S.log[l.id] = { id: l.id, del: true, u: t };
   // Lo que costaron sus muestras se gastó igual: queda como gasto, para que las cuentas no cambien. Las ventas no se tocan.
   for (const x of alive(S.samples)) {
     if (x.workId !== id || !(+x.cost > 0)) continue;
     const eid = 'muestra-' + x.id;
-    S.expenses[eid] = { ...blankExpense(), id: eid, c: t, u: t, by: actor, date: x.ordered || ymd(new Date(x.c || t)), concept: `Muestra de ${[w.code, w.name].filter(Boolean).join(' ') || 'una obra eliminada'}`, cat: 'muestras', supplier: x.supplier || '', amount: +x.cost, paidBy: '' };
+    S.expenses[eid] = { ...blankExpense(), id: eid, c: t, u: t, by: actor, date: x.ordered || ymd(new Date(x.c || t)), concept: `Muestra de ${[w.code, w.name].filter(Boolean).join(' ') || 'una obra eliminada'}`, cat: 'muestras', supplier: x.supplier || '', amount: +x.cost, paidBy: x.paidBy || '' };
   }
   for (const k of ['samples', 'asks']) for (const r of alive(S[k])) if (r.workId === id) S[k][r.id] = { id: r.id, del: true, u: t };
   S.works[id] = { id, del: true, u: t };
@@ -515,8 +544,9 @@ export function duplicateWork(id) {
   Object.assign(w, { themes: [...(src.themes || [])], styles: [...(src.styles || [])], collection: src.collection || '', tags: [...(src.tags || [])], descInt: src.descInt || '' });
   for (const v of variantsOf(id)) {
     const { id: _i, code: _c, u: _u, workId: _w, ...rest } = clone(v);
-    const nv = { ...rest, id: uid(), workId: w.id, u: now(), state: 'Borrador', url: '', shop: copyShop(rest.shop) };
+    const nv = { ...rest, id: uid(), workId: w.id, u: now(), state: 'Borrador', url: '', shop: copyShop(rest.shop), holds: [] };
     S.variants[nv.id] = nv;
+    seedMoves(S);
   }
   recodeVariants(w, now());
   commit();
@@ -544,14 +574,14 @@ function addLog(ref, changes, t) {
 export const logOf = (ref) => alive(S.log).filter((l) => l.ref === ref && l.changes?.length).sort((a, b) => b.at - a.at);
 export const showValue = show;
 
-// ── Variantes ──────────────────────────────────────────────
+// ── Productos (en los datos, «variants») ──────────────────────────────────────────────
 export const getVariant = (id) => (id && S.variants[id] && !S.variants[id].del ? S.variants[id] : null);
 export const variantsOf = (workId) => alive(S.variants).filter((v) => v.workId === workId).sort((a, b) => (a.c || 0) - (b.c || 0));
 
 export const VARIANT_LABELS = {
-  support: 'Soporte', label: 'Variante', material: 'Material', finish: 'Acabado', price: 'Precio', vat: 'IVA', qty: 'Cantidad',
-  onDemand: 'Bajo demanda', location: 'Ubicación', channels: 'Canales', costMat: 'Coste de material', hours: 'Horas de mano de obra',
-  method: 'Método de producción', scal: 'Escalabilidad', state: 'Estado', url: 'Enlace', ready: 'Ficha lista',
+  support: 'Tipo de producto', label: 'Versión', material: 'Material', finish: 'Acabado', price: 'Precio', vat: 'IVA', qty: 'Cantidad',
+  onDemand: 'Bajo demanda', location: 'Ubicación', lowAt: 'Avisar cuando queden', channels: 'Canales', costMat: 'Coste de material', hours: 'Horas de mano de obra',
+  method: 'Método de producción', scal: 'Escalabilidad', phase: 'Fase del diseño', state: 'Estado', opts: 'Variantes', combos: 'Precios por variante', url: 'Enlace', ready: 'Ficha lista',
 };
 
 // IVA propuesto: 10 % si es un original o pieza hecha a mano y su único autor es el titular de la tienda; 21 % en lo demás.
@@ -561,22 +591,23 @@ export function proposedVat(w, sup) {
   return sup?.original && tit && a.length === 1 && a[0] === tit.id ? 10 : 21;
 }
 
-export function createVariant(workId, supportCode) {
+export function createVariant(workId, supportCode, data = {}) {
   const w = getWork(workId);
   if (!w) return null;
   const type = getType(w.type);
   const sup = supportOf(type, supportCode);
   const t = now();
   const v = {
-    id: uid(), c: t, u: t, workId, support: supportCode || 'VAR', supportName: sup?.name || 'Variante', code: '',
+    id: uid(), c: t, u: t, workId, support: supportCode || 'VAR', supportName: sup?.name || 'Producto', code: '',
     label: '', material: '', finish: '', price: null, vat: proposedVat(w, sup), qty: sup?.onDemand ? null : sup?.qty ?? null,
     onDemand: !!sup?.onDemand, location: '', channels: [], costMat: null, hours: null,
     method: sup?.method || (type?.handmade ? 'unica' : 'digital'), scal: null, state: 'Borrador', url: '',
-    ready: { fotos: false, ficha: false, gpsr: false }, fields: {},
+    ready: { fotos: false, ficha: false, gpsr: false }, fields: {}, ...data,
   };
   S.variants[v.id] = v;
+  seedMoves(S);
   recodeVariants(w, t);
-  addLog(workId, [{ f: '_newvar', label: 'Variante creada', old: null, val: v.code }], t);
+  addLog(workId, [{ f: '_newvar', label: 'Producto creado', old: null, val: v.code }], t);
   commit();
   return v;
 }
@@ -588,22 +619,35 @@ export function updateVariant(id, patch) {
   const type = getType(w?.type);
   const t = now();
   const changes = [];
+  let dirty = false;
   const { fields, ...rest } = patch;
+  const count = hasNum(rest.qty) && !eq(v.qty, rest.qty) ? Math.max(0, +rest.qty) : null;
+  if (count !== null) delete rest.qty;
   for (const [k, val] of Object.entries(rest)) {
     if (eq(v[k], val)) continue;
     if (VARIANT_LABELS[k]) changes.push({ f: `v.${id}.${k}`, label: `${v.code} · ${VARIANT_LABELS[k]}`, old: clone(v[k] ?? null), val: clone(val ?? null) });
     v[k] = val;
+    dirty = true;
+  }
+  // Cambiar la cantidad a mano es un recuento: queda en el historial de existencias.
+  if (count !== null) {
+    const was = v.qty ?? null;
+    if (was === null) { v.qty = count; seedMoves(S); }
+    recount(id);
+    if (!eq(v.qty, count) || !S.moves['ini-' + id]) setCount(id, count);
+    changes.push({ f: `v.${id}.qty`, label: `${v.code} · ${VARIANT_LABELS.qty}`, old: was, val: count });
+    v.qty = count;
   }
   if (fields) {
     v.fields = { ...(v.fields || {}) };
     for (const [k, val] of Object.entries(fields)) {
       if (eq(v.fields[k], val)) continue;
-      const def = (type?.variantFields || []).find((f) => f.id === k);
+      const def = anyField(type, v.support, k);
       changes.push({ f: `v.${id}.fields.${k}`, label: `${v.code} · ${def?.label || k}`, old: clone(v.fields[k] ?? null), val: clone(val ?? null) });
       if (val === '' || val === null || val === undefined) delete v.fields[k]; else v.fields[k] = val;
     }
   }
-  if (!changes.length) return v;
+  if (!changes.length && !dirty) return v;
   if ('support' in rest) {
     const sup = supportOf(type, v.support);
     v.supportName = sup?.name || v.supportName;
@@ -639,7 +683,7 @@ export function deleteVariant(id) {
   const copy = clone(v);
   const t = now();
   S.variants[id] = { id, del: true, u: t };
-  addLog(v.workId, [{ f: '_delvar', label: 'Variante eliminada', old: v.code, val: null }], t);
+  addLog(v.workId, [{ f: '_delvar', label: 'Producto eliminado', old: v.code, val: null }], t);
   commit();
   return copy;
 }
@@ -652,18 +696,19 @@ export function duplicateVariant(id) {
   if (!v) return null;
   const w = getWork(v.workId);
   const t = now();
-  const nv = { ...clone(v), id: uid(), c: t, u: t, state: 'Borrador', url: '', shop: copyShop(v.shop) };
+  const nv = { ...clone(v), id: uid(), c: t, u: t, state: 'Borrador', url: '', shop: copyShop(v.shop), holds: [] };
   S.variants[nv.id] = nv;
+  seedMoves(S);
   if (w) recodeVariants(w, t);
   commit();
   return nv;
 }
 // «Vendida una»: resta 1; al llegar a 0 en todas las variantes con cantidad, la obra pasa a destino «vendida».
 // Botón «Vendida una»: baja las existencias y apunta la venta en Economía.
-export function sellOne(id) {
+export function sellOne(id, combo = '') {
   const v = getVariant(id);
   if (!v || (!v.onDemand && !(+v.qty > 0))) return null;
-  return addSale({ variantId: id });
+  return addSale({ variantId: id, ...(combo ? { combo } : {}) });
 }
 
 export const scalOf = (v) => v.scal || METHODS[v.method]?.scal || '';
@@ -713,7 +758,7 @@ export function renameChannel(from, to) {
 // ── Archivos (fotos y adjuntos) ────────────────────────────
 export const getFile = (id) => (id && S.files[id] && !S.files[id].del ? S.files[id] : null);
 const liveFiles = () => alive(S.files).filter((f) => !f.trashed);
-export const photosOf = (workId) => liveFiles().filter((f) => f.workId === workId && f.kind === 'photo' && !(f.sampleId && getSample(f.sampleId))).sort((a, b) => (a.c || 0) - (b.c || 0));
+export const photosOf = (workId) => liveFiles().filter((f) => f.workId === workId && f.kind === 'photo' && !(f.sampleId && getSample(f.sampleId)) && !(f.variantId && getVariant(f.variantId))).sort((a, b) => (a.c || 0) - (b.c || 0));
 export const samplePhotos = (sampleId) => liveFiles().filter((f) => f.sampleId === sampleId && f.kind === 'photo').sort((a, b) => (a.c || 0) - (b.c || 0));
 export const attachmentsOf = (workId) => liveFiles().filter((f) => f.workId === workId && f.kind === 'file').sort((a, b) => (a.c || 0) - (b.c || 0));
 export const inboxPhotos = (inboxId) => liveFiles().filter((f) => f.inboxId === inboxId).sort((a, b) => (a.c || 0) - (b.c || 0));
@@ -728,7 +773,7 @@ export function addFile(rec) {
   S.files[f.id] = f;
   if (f.workId) {
     const w = getWork(f.workId);
-    if (w) { w.u = t; if (f.kind === 'photo' && !w.cover && !f.sampleId) w.cover = f.id; }
+    if (w) { w.u = t; if (f.kind === 'photo' && !w.cover && !f.sampleId && !f.variantId) w.cover = f.id; }
     addLog(f.workId, [{ f: '_file', label: f.sampleId ? 'Foto de muestra añadida' : f.kind === 'photo' ? 'Foto añadida' : 'Archivo añadido', old: null, val: f.orig || f.name || '' }], t);
   }
   commit();
@@ -795,6 +840,8 @@ export function deliveryDays(x) {
 }
 export const decisionName = (d) => DECISIONS.find((x) => x[0] === d)?.[1] || '';
 
+// El estado del producto avanza solo con sus muestras (se apaga en Ajustes › Productos).
+const autoState = () => S.settings.autoState !== false;
 export function createSample(variantId, data = {}) {
   const v = getVariant(variantId);
   if (!v) return null;
@@ -802,10 +849,11 @@ export function createSample(variantId, data = {}) {
   const x = {
     id: uid(), c: t, u: t, by: actor, workId: v.workId, variantId,
     ordered: ymd(), received: '', supplier: v.fields?.proveedor || '', garment: v.fields?.prenda || '', prod: v.fields?.produccion || '',
-    color: '', size: '', cost: null, print: null, wash5: null, wash10: null, fit: '', vsRef: '', decision: '', notes: '',
+    color: [].concat(v.fields?.colores || []).length === 1 ? [].concat(v.fields.colores)[0] : '', size: v.fields?.medidas || '', cost: null, print: null, wash5: null, wash10: null, fit: '', vsRef: '', decision: '', notes: '',
     ...data,
   };
   S.samples[x.id] = x;
+  if (autoState() && v.state === 'Borrador') { v.state = 'Muestra pedida'; v.u = t; }
   addLog(v.workId, [{ f: '_sample', label: `Muestra pedida (${v.code})`, old: null, val: [x.supplier, x.prod].filter(Boolean).join(' · ') || x.ordered }], t);
   commit();
   return x;
@@ -817,8 +865,9 @@ export function updateSample(id, patch) {
   let changed = false;
   for (const [k, val] of Object.entries(patch)) {
     if (eq(x[k], val)) continue;
-    if (k === 'decision' && val) addLog(x.workId, [{ f: '_sample', label: `Muestra de ${getVariant(x.variantId)?.code || 'una variante'}`, old: null, val: decisionName(val) }], t);
+    if (k === 'decision' && val) addLog(x.workId, [{ f: '_sample', label: `Muestra de ${getVariant(x.variantId)?.code || 'un producto'}`, old: null, val: decisionName(val) }], t);
     if (k === 'received' && val && !x.received) addLog(x.workId, [{ f: '_sample', label: `Muestra recibida (${getVariant(x.variantId)?.code || ''})`, old: null, val }], t);
+    if (k === 'decision' && val === 'aprobada' && autoState()) { const v = getVariant(x.variantId); if (v && ['Borrador', 'Muestra pedida'].includes(v.state)) { v.state = 'Aprobada'; v.u = t; } }
     x[k] = val;
     changed = true;
   }
@@ -836,6 +885,7 @@ export function deleteSample(id) {
   const photos = samplePhotos(id).map((f) => f.id);
   for (const fid of photos) { S.files[fid].trashed = t; S.files[fid].u = t; }
   S.samples[id] = { id, del: true, u: t };
+  { const v = getVariant(x.variantId); if (autoState() && v?.state === 'Muestra pedida' && !samplesOf(v.id).length) { v.state = 'Borrador'; v.u = t; } }
   addLog(x.workId, [{ f: '_sample', label: 'Muestra eliminada', old: null, val: getVariant(x.variantId)?.code || '' }], t);
   commit();
   return { copy, photos };
@@ -862,7 +912,7 @@ export const receiptsOf = (id) => liveFiles().filter((f) => f.ecoId === id).sort
 const hasNum = (x) => x !== null && x !== undefined && x !== '' && !isNaN(+x);
 
 const goodsOf = (x) => {
-  const v = getVariant(x.variantId);
+  const v0 = getVariant(x.variantId), v = v0 && x.combo ? asCombo(v0, x.combo) : v0;
   const unit = v ? marginOf(v)?.gross ?? null : null;
   return { amount: unit === null ? null : round(unit * x.units), cost: v && hasNum(v.costMat) ? round(+v.costMat * x.units) : null };
 };
@@ -870,13 +920,15 @@ export function channelCosts(amount, channel) {
   const c = (channel && S.settings.channelCfg?.[channel]) || {};
   return { fee: round((+amount || 0) * ((+c.pct || 0) / 100) + (+c.fixed || 0)), ship: round(+c.ship || 0) };
 }
-// Suma (n > 0) o resta (n < 0) existencias. Al agotarse todo, la obra pasa a «Vendida»; al devolver, deja de estarlo.
-function moveStock(variantId, n) {
+// Una venta ha cambiado: la cantidad se vuelve a contar desde el historial. Al agotarse todo, la obra pasa a «Vendida»; al devolver, deja de estarlo.
+function moveStock(variantId) {
   const v = getVariant(variantId);
-  if (!v || v.onDemand || !hasNum(v.qty) || !n) return;
-  updateVariant(v.id, { qty: Math.max(0, +v.qty + n) });
-  if (n < 0) markSoldOut(v.workId);
-  else if (getWork(v.workId)?.dest === 'vendida') updateWork(v.workId, { dest: '' });
+  if (!v || v.onDemand || !hasNum(v.qty)) return;
+  const before = +v.qty;
+  recount(v.id);
+  if (+v.qty === before) return;
+  v.u = now();
+  afterStock(v.id, before);
 }
 export function addSale(data = {}, { stock = true } = {}) {
   const v = getVariant(data.variantId);
@@ -886,18 +938,19 @@ export function addSale(data = {}, { stock = true } = {}) {
   const x = {
     id: uid(), c: t, u: t, by: actor, date: ymd(), variantId: null, workId: w?.id || null, code: v?.code || '', name: w ? workTitle(w) : '',
     units: 1, amount: null, vat: v ? +v.vat || 0 : 21, channel: chs.length === 1 ? chs[0] : '', fee: null, ship: null, cost: null, costIn: !!v?.onDemand,
-    order: '', stock: 0, notes: '', ...data,
+    order: '', stock: 0, place: '', owed: false, got: null, dueAt: '', paidAt: '', paidTo: '', notes: '', ...data,
   };
+  if (!('owed' in data)) x.owed = paysLater(x.channel);
   const g = goodsOf(x);
   if (!('amount' in data)) x.amount = g.amount;
   if (!('cost' in data)) x.cost = g.cost;
   const c = channelCosts(x.amount, x.channel);
   if (!('fee' in data)) x.fee = c.fee;
   if (!('ship' in data)) x.ship = c.ship;
-  if (stock && v && !v.onDemand && +v.qty > 0) { x.stock = Math.min(x.units, +v.qty); }
+  if (stock && v && !v.onDemand && +v.qty > 0) { x.stock = Math.min(x.units, +v.qty); if (!('place' in data)) x.place = pickPlace(v.id, x.stock); }
   S.sales[x.id] = x;
-  if (w) addLog(w.id, [{ f: '_sale:' + x.id, label: `Venta apuntada (${x.code})`, old: null, val: [x.units > 1 ? `${x.units} unidades` : '', fmtMoney(x.amount), x.channel].filter(Boolean).join(' · ') || x.date }], t);
-  if (stock && x.stock) moveStock(v.id, -x.stock);
+  if (w) addLog(w.id, [{ f: '_sale:' + x.id, label: `Venta apuntada (${x.code})`, old: null, val: [comboLabel(v, x.combo), x.units > 1 ? `${x.units} unidades` : '', fmtMoney(x.amount), x.channel].filter(Boolean).join(' · ') || x.date }], t);
+  if (x.stock) moveStock(x.variantId);
   commit();
   return x;
 }
@@ -907,7 +960,7 @@ export function updateSale(id, patch) {
   if (!x) return null;
   const old = clone(x);
   const nx = { ...x, ...patch };
-  if (nx.units !== old.units) {
+  if (nx.units !== old.units || (nx.combo || '') !== (old.combo || '')) {
     const g0 = goodsOf(old), g1 = goodsOf(nx);
     for (const k of ['amount', 'cost']) if (!(k in patch) && eq(old[k], g0[k])) nx[k] = g1[k];
     const v = getVariant(x.variantId);
@@ -916,36 +969,37 @@ export function updateSale(id, patch) {
     if (extra > 0 && old.stock && old.stock === old.units && v) move = Math.min(extra, +v.qty || 0);
     if (extra < 0) move = -Math.max(0, old.stock - nx.units);
     nx.stock = (old.stock || 0) + move;
-    moveStock(x.variantId, -move);
   }
   if (!eq(nx.amount, old.amount) || nx.channel !== old.channel) {
     const c0 = channelCosts(old.amount, old.channel), c1 = channelCosts(nx.amount, nx.channel);
     for (const k of ['fee', 'ship']) if (!(k in patch) && eq(+old[k] || 0, c0[k])) nx[k] = c1[k];
   }
+  if (nx.channel !== old.channel && !('owed' in patch) && !old.paidAt && !!old.owed === paysLater(old.channel)) nx.owed = paysLater(nx.channel);
   if (eq(nx, old)) return x;
   Object.assign(x, nx, { u: now() });
+  if (nx.stock !== old.stock) moveStock(x.variantId);
   commit();
   return x;
 }
 // Eliminar (o devolver) una venta repone sus existencias. Devuelve una copia para «Deshacer».
-export function deleteSale(id, { stock = true } = {}) {
+export function deleteSale(id) {
   const x = getSale(id);
   if (!x) return null;
   const copy = clone(x);
   const t = now();
   S.sales[id] = { id, del: true, u: t, ...(x.imp ? { imp: x.imp } : {}) };
   if (getWork(x.workId)) addLog(x.workId, [{ f: '_unsale:' + id, label: `Venta eliminada (${x.code})`, old: null, val: x.date }], t);
-  if (stock) moveStock(x.variantId, x.stock);
+  moveStock(x.variantId);
   commit();
   return copy;
 }
-export function restoreSale(copy) { S.sales[copy.id] = { ...copy, u: now() }; moveStock(copy.variantId, -copy.stock); commit(); }
+export function restoreSale(copy) { S.sales[copy.id] = { ...copy, u: now() }; moveStock(copy.variantId); commit(); }
 
 // Ventas leídas de los pedidos de la tienda. El id sale del pedido y la variante: si los dos traéis el mismo archivo,
 // es la misma venta. Una venta ya apuntada solo cambia si cambia el archivo (devolución, pedido cancelado…).
-export const orderSaleId = (order, variantId) => `pedido-${order}-${variantId}`;
-export function syncOrderSale(variantId, order, { units, amount = null, date = '' }, replaces = null) {
-  const id = orderSaleId(order, variantId);
+export const orderSaleId = (order, variantId, combo = '') => `pedido-${order}-${variantId}${combo ? '-' + combo : ''}`;
+export function syncOrderSale(variantId, order, { units, amount = null, date = '', combo = '' }, replaces = null) {
+  const id = orderSaleId(order, variantId, combo);
   const imp = { units, amount };
   const rec = S.sales[id];
   if (rec && (rec.del || eq(rec.imp, imp))) return;   // sin cambios, o eliminada por vosotros
@@ -954,8 +1008,8 @@ export function syncOrderSale(variantId, order, { units, amount = null, date = '
   if (cur) { updateSale(id, { units, imp, ...(amount === null ? {} : { amount }) }); return; }
   const man = getSale(replaces);
   const channel = shopChannel();
-  addSale({ id, variantId, units, date: date || ymd(), channel, order, imp, ...(amount === null ? {} : { amount }), ...(man ? { stock: man.stock || 0, notes: man.notes } : {}) }, { stock: false });
-  if (man) deleteSale(man.id, { stock: false });
+  addSale({ id, variantId, units, date: date || ymd(), channel, order, imp, ...(combo ? { combo } : {}), ...(amount === null ? {} : { amount }), ...(man ? { stock: man.stock || 0, place: man.place || '', owed: !!man.owed, got: man.got ?? null, dueAt: man.dueAt || '', paidAt: man.paidAt || '', paidTo: man.paidTo || '', notes: man.notes } : {}) }, { stock: false });
+  if (man) deleteSale(man.id);
 }
 // ¿Hay una venta de la misma variante, en la tienda propia y de esos días, apuntada a mano? Sería la misma.
 export function manualTwin(variantId, date, used = new Set()) {
@@ -1028,7 +1082,7 @@ export function renameSupplier(id, name) {
   const t = now();
   let n = 0;
   if (old && name) {
-    for (const k of ['samples', 'expenses']) for (const r of alive(S[k])) if (nameKey(r.supplier) === old) { r.supplier = name; r.u = t; n++; }
+    for (const k of ['samples', 'expenses', 'materials', 'fixed']) for (const r of alive(S[k])) if (nameKey(r.supplier) === old) { r.supplier = name; r.u = t; n++; }
     for (const v of alive(S.variants)) if (nameKey(v.fields?.proveedor) === old) { v.fields = { ...v.fields, proveedor: name }; v.u = t; n++; }
   }
   x.name = name;
@@ -1155,7 +1209,7 @@ export function deleteInbox(id) {
 
 // ── Sugerencias que aprenden de lo ya escrito ──────────────
 // key: themes | styles | collection | material | finish | location | wf:<campo> | vf:<campo>
-export function suggestions(key, typeId) {
+export function suggestions(key, typeId, seed = null, only = null) {
   const count = new Map();
   const add = (v, n = 1) => { const s = String(v || '').trim(); if (s) count.set(s, (count.get(s) || 0) + n); };
   const type = getType(typeId);
@@ -1163,17 +1217,18 @@ export function suggestions(key, typeId) {
   if (key === 'themes' || key === 'styles') for (const w of works()) (w[key] || []).forEach((x) => add(x));
   else if (key === 'collection') for (const w of works()) add(w.collection);
   else if (key === 'material' || key === 'finish' || key === 'location') {
-    for (const v of alive(S.variants)) add(v[key]);
-    (key === 'material' ? type?.materialSeed : key === 'finish' ? type?.finishSeed : [])?.forEach((x) => add(x, 0.5));
+    for (const v of only || alive(S.variants)) add(v[key]);
+    if (key === 'location') for (const m of alive(S.moves)) { add(m.place); add(m.to); }
+    (seed || (key === 'material' ? type?.materialSeed : key === 'finish' ? type?.finishSeed : []))?.forEach((x) => add(x, 0.5));
   } else if (key.startsWith('wf:')) {
     const f = key.slice(3);
     for (const w of works()) if (!typeId || w.type === typeId) add(w.fields?.[f]);
     (type?.workFields || []).find((d) => d.id === f)?.seed?.forEach((x) => add(x, 0.5));
   } else if (key.startsWith('vf:')) {
     const f = key.slice(3);
-    for (const v of alive(S.variants)) add(v.fields?.[f]);
-    if (f === 'proveedor') for (const x of alive(S.suppliers)) if (x.state !== 'descartado') add(x.name);
-    (type?.variantFields || []).find((d) => d.id === f)?.seed?.forEach((x) => add(x, 0.5));
+    for (const v of only || alive(S.variants)) add(v.fields?.[f]);
+    if (f === 'proveedor' && !only) for (const x of alive(S.suppliers)) if (x.state !== 'descartado') add(x.name);
+    (seed || (type?.variantFields || []).find((d) => d.id === f)?.seed)?.forEach((x) => add(x, 0.5));
   }
   return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es')).map((x) => x[0]);
 }
@@ -1193,13 +1248,13 @@ export function warningsFor(w) {
     const pub = v.state === 'Publicada';
     if (restricted && sup?.original && (selling || pub)) original = true;
     if (tit && pub && ppl.some((p) => !p.titular) && !w.rights?.ceded) cesion = true;
-    for (const [f, val] of [...(type?.workFields || []).map((x) => [x, w.fields?.[x.id]]), ...(type?.variantFields || []).map((x) => [x, v.fields?.[x.id]])]) {
+    for (const [f, val] of [...(type?.workFields || []).map((x) => [x, w.fields?.[x.id]]), ...fieldsOf(v).filter((x) => !x.left).map((x) => [x, valueOf(v, x.id)])]) {
       if (f.warnIfSelling && (selling || pub) && (f.warnWhen || ['unknown']).includes(val)) out.push(`${v.code}: ${f.warnIfSelling}`);
       if (f.warnIfPublishing && pub && !val) out.push(`${v.code}: ${f.warnIfPublishing}`);
     }
   }
   if (original) out.unshift('Original físico de una persona con restricciones por empleo público marcado para vender. Pendiente de personal y gestor.');
-  if (cesion) out.push('Hay una variante publicada y «Derechos cedidos» no está marcado.');
+  if (cesion) out.push('Hay un producto publicado y «Derechos cedidos» no está marcado.');
   return out;
 }
 // ¿Hay que mostrar «Derechos cedidos»? Solo cuando algún autor no es el titular de la tienda.
@@ -1241,8 +1296,8 @@ export function merge(remote, { useBase = true } = {}) {
       const bv = B?.[k]?.[id];
       if (bv) {
         const bu = +bv.u || 0;
-        if (ru <= bu) continue;                               // en Drive no hay nada nuevo: se queda lo de aquí
-        S[k][id] = lu === bu ? rv : mergeRec(k, lv, rv, bv);  // solo cambió el otro aparato, o cambiaron los dos
+        if (ru <= bu && lu >= bu) continue;                   // en Drive no hay nada nuevo: se queda lo de aquí
+        S[k][id] = lu <= bu ? rv : mergeRec(k, lv, rv, bv);  // solo cambió el otro aparato, o cambiaron los dos
         changed = true;
       } else if (ru > lu) { S[k][id] = rv; changed = true; }
     }
@@ -1261,6 +1316,8 @@ export function merge(remote, { useBase = true } = {}) {
   }
   for (const [l, n] of Object.entries(remote.counters || {})) if ((S.counters[l] || 0) < n) { S.counters[l] = n; changed = true; }
   if ((remote.backupInfo?.u || 0) > (S.backupInfo?.u || 0)) { S.backupInfo = remote.backupInfo; changed = true; }
+  // El otro aparato aún no llevaba historial: sus cantidades son el punto de partida.
+  if (!remote.moves) adoptOldQty(remote);
   // Conserva datos de versiones más nuevas de la app que esta todavía no conoce.
   for (const [k, v] of Object.entries(remote)) if (!(k in S) && k !== 'syncId' && k !== 'parentId') S[k] = v;
   ensure();

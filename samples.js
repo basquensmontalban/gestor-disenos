@@ -34,12 +34,11 @@ export function sampleRow(x, onOpen) {
     h('div', { class: 'row-qty' }, sampleStatus(x), x.cost ? h('small', { style: 'display:block;margin-top:4px' }, st.fmtMoney(x.cost)) : null));
 }
 
-// Crea una muestra de una variante y abre su ficha. Si la variante está en borrador, propone «Muestra pedida».
+// Crea una muestra de un producto y abre su ficha. Si estaba en borrador, pasa a «Muestra pedida».
 export function newSample(variantId, onChange) {
   const v = st.getVariant(variantId);
   if (!v) return;
   const x = st.createSample(variantId);
-  if (v.state === 'Borrador') toast('Muestra apuntada', { action: 'Marcar la variante «Muestra pedida»', ms: 8000, onAction: () => { st.updateVariant(variantId, { state: 'Muestra pedida' }); onChange?.(); } });
   openSample(x.id, onChange);
 }
 
@@ -69,7 +68,7 @@ export function openSample(id, onChange) {
       s.refresh();
     };
     return [
-      w ? h('p', { class: 'muted', style: 'margin-top:0' }, `${st.workTitle(w)} · ${v ? v.supportName + (v.label ? ' · ' + v.label : '') : 'variante eliminada'}`) : null,
+      w ? h('p', { class: 'muted', style: 'margin-top:0' }, `${st.workTitle(w)} · ${v ? v.supportName + (v.label ? ' · ' + v.label : '') : 'producto eliminado'}`) : null,
       h('div', { class: 'grid2' },
         field('Fecha de pedido', date('ordered')),
         field('Fecha de recepción', x.received ? date('received') : h('button', { class: 'btn', onclick: () => upd({ received: st.ymd() }, true) }, 'Ha llegado hoy'))),
@@ -82,6 +81,7 @@ export function openSample(id, onChange) {
       garment ? field('Prenda', text('garment', { placeholder: 'Marca y modelo' })) : null,
       h('div', { class: 'grid2' }, field('Color', text('color')), field(garment ? 'Talla' : 'Tamaño', text('size'))),
       field('Coste con envío', h('div', { class: 'inline' }, cost, h('span', { class: 'unit' }, '€'))),
+      st.people().length > 1 && x.cost ? field('Quién la ha pagado', chips(st.payers(), x.paidBy || '', (p) => upd({ paidBy: p }))) : null,
 
       h('h3', {}, 'Cómo ha salido'),
       field(garment ? 'Impresión al recibir' : 'Resultado al recibir', chips(SCORE, x.print ?? '', (val) => upd({ print: val === '' ? null : val })), '1 = mal · 5 = perfecta'),
@@ -104,9 +104,8 @@ export function openSample(id, onChange) {
       field('Decisión', chips(st.DECISIONS, x.decision || '', (val) => {
         upd({ decision: val }, true);
         const cv = st.getVariant(x.variantId);
-        if (val === 'aprobada' && cv && ['Borrador', 'Muestra pedida'].includes(cv.state)) {
-          toast('Muestra aprobada', { action: 'Pasar la variante a «Aprobada»', ms: 9000, onAction: () => { st.updateVariant(cv.id, { state: 'Aprobada' }); onChange?.(); toast(`${cv.code}: aprobada`); } });
-        }
+        if (val === 'aprobada' && cv) toast(cv.state === 'Aprobada' ? `Muestra aprobada. ${cv.supportName} ya se puede poner a la venta.` : 'Muestra aprobada', { ms: 5000 });
+        onChange?.();
       })),
       field('Notas', notes),
       h('div', { class: 'btn-row', style: 'margin-top:14px' },
@@ -120,13 +119,15 @@ export function openSample(id, onChange) {
   }, { live: true, onClose: () => onChange?.() });
 }
 
-// Muestra nueva desde la pestaña: elegir obra y, si tiene varias, la variante.
+// Muestra nueva desde la pestaña: elegir obra y, si tiene varios, el producto.
 function sampleFromTab() {
   pickWork('¿De qué obra es la muestra?', (wid) => {
     const vs = st.variantsOf(wid);
-    if (!vs.length) return toast('Esa obra todavía no tiene variantes. Añade una en su ficha (por ejemplo, Camiseta).', { ms: 7000 });
+    const kinds = (st.getType(st.getWork(wid).type)?.supports || []).filter((x) => !x.hidden);
     if (vs.length === 1) return newSample(vs[0].id, () => nav.rerender());
-    const p = openSheet('¿De qué variante?', () => vs.map((v) => h('button', { class: 'btn block', onclick: () => { p.close(); newSample(v.id, () => nav.rerender()); } }, `${v.code} · ${v.supportName}${v.label ? ' · ' + v.label : ''}`)));
+    const p = openSheet('¿De qué producto?', () => [vs.map((v) => h('button', { class: 'btn block', onclick: () => { p.close(); newSample(v.id, () => nav.rerender()); } }, `${v.code} · ${v.supportName}${v.label ? ' · ' + v.label : ''}`)),
+      vs.length ? h('div', { class: 'lbl', style: 'margin:14px 0 6px' }, 'O de uno nuevo') : h('p', { class: 'muted', style: 'margin-top:0' }, 'Esta obra todavía no tiene productos. Elige cuál es y se crea con su muestra.'),
+      h('div', { class: 'chipset' }, kinds.map((x) => h('button', { class: 'chip', onclick: () => { p.close(); const v = st.createProduct(wid, x.code); if (v) newSample(v.id, () => nav.rerender()); } }, icon('plus'), x.name)))]);
   });
 }
 
@@ -169,7 +170,7 @@ export function renderSamples(main) {
       filter && list.length !== all.length ? ` · en esta lista ${st.fmtMoney(shown) || '0,00 €'}` : '') : null,
     !all.length
       ? h('div', { class: 'empty' }, icon('shirt'), h('p', {}, h('b', {}, 'Todavía no hay muestras.')),
-        h('p', {}, 'Cada muestra es una prueba de una variante: la camiseta que pedís al proveedor, una placa de esmalte… Se apunta desde aquí o desde la variante, en la ficha de la obra.'))
+        h('p', {}, 'Cada muestra es una prueba de un producto concreto: la camiseta que pedís al proveedor, una placa de esmalte… Se apunta desde aquí o desde el producto, en la ficha de la obra.'))
       : !list.length ? h('div', { class: 'empty' }, h('p', {}, 'Ninguna muestra en esta lista.'))
         : h('div', { class: 'list' }, list.map((x) => sampleRow(x, () => openSample(x.id, () => nav.rerender())))),
   ].filter(Boolean));

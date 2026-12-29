@@ -60,10 +60,10 @@ export function listSheet(title, o) {
 // ── Menús fijos de la app ──────────────────────────────────
 const works = (f) => () => st.alive(st.S.works).map(f), vars = (f) => () => st.alive(st.S.variants).map(f), of = (col, f) => () => st.alive(st.S[col]).map(f);
 const VALUES = {
-  sell: works((w) => w.sell), dests: works((w) => w.dest), photoTags: of('files', (f) => f.tag), variantStates: vars((v) => v.state), methods: vars((v) => v.method), scal: vars((v) => v.scal),
+  sell: works((w) => w.sell), dests: works((w) => w.dest), photoTags: of('files', (f) => f.tag), phases: () => [...of('files', (f) => (f.trashed ? '' : f.phase))(), ...vars((v) => v.phase)()], axes: () => st.alive(st.S.variants).flatMap((v) => (v.opts || []).map((a) => a.id)), variantStates: vars((v) => v.state), methods: vars((v) => v.method), scal: vars((v) => v.scal),
   vats: () => [...st.alive(st.S.variants), ...st.alive(st.S.sales), ...st.alive(st.S.expenses)].map((x) => x.vat), sections: vars((v) => v.shop?.sec),
   decisions: of('samples', (x) => x.decision), fits: of('samples', (x) => x.fit), vs: of('samples', (x) => x.vsRef), supStates: of('suppliers', (x) => x.state), supPay: () => st.alive(st.S.suppliers).flatMap((x) => x.pay || []),
-  supExtra: () => st.alive(st.S.suppliers).flatMap((x) => Object.keys(x.extra || {}).filter((k) => x.extra[k])), expenseCats: of('expenses', (x) => x.cat), askReactions: of('asks', (x) => x.reaction), askWho: of('asks', (x) => x.who),
+  supExtra: () => st.alive(st.S.suppliers).flatMap((x) => Object.keys(x.extra || {}).filter((k) => x.extra[k])), expenseCats: of('expenses', (x) => x.cat), moveKinds: of('moves', (x) => x.kind), materialCats: of('materials', (x) => x.cat), materialUnits: of('materials', (x) => x.unit), askReactions: of('asks', (x) => x.reaction), askWho: of('asks', (x) => x.who),
 };
 function countOf(id) {
   const n = new Map();
@@ -103,7 +103,7 @@ export function openMenu(id) {
 }
 
 // ── Palabras que se van escribiendo ────────────────────────
-export const WORDS = [['tags', 'Etiquetas', 'Lista cerrada: son las que se pueden elegir en cada obra.'], ['themes', 'Temáticas'], ['styles', 'Estilos'], ['collection', 'Colecciones'], ['material', 'Materiales de la variante'], ['finish', 'Acabados'], ['location', 'Ubicaciones'], ['makes', 'Qué hace cada proveedor']];
+export const WORDS = [['tags', 'Etiquetas', 'Lista cerrada: son las que se pueden elegir en cada obra.'], ['themes', 'Temáticas'], ['styles', 'Estilos'], ['collection', 'Colecciones'], ['material', 'Materiales de los productos'], ['finish', 'Acabados'], ['location', 'Ubicaciones'], ['makes', 'Qué hace cada proveedor']];
 export function openWords(key) {
   const [, title, hint] = WORDS.find((x) => x[0] === key);
   listSheet(title, {
@@ -121,7 +121,7 @@ export function menusPage(openTypes) {
     [...new Set(MENUS.map((x) => x.group))].map((g) => [h('h3', {}, g), MENUS.filter((x) => x.group === g).map((x) => row(x.title, names(menuItems(x.id, st.S.settings.menus)), () => openMenu(x.id)))]),
     h('h3', {}, 'Palabras que vais escribiendo'),
     WORDS.map(([k, t]) => row(t, names(st.wordItems(k)), () => openWords(k))),
-    h('h3', {}, 'Estados, soportes y campos de cada tipo'),
-    st.types().map((t) => row(`${t.icon || ''} ${t.name}`.trim(), `${t.workStates.length} estados, ${t.supports.length} soportes, ${t.workFields.length + t.variantFields.length} campos`, () => openTypes(t.id))),
+    h('h3', {}, 'Estados y campos de cada tipo de obra'),
+    st.types().map((t) => row(`${t.icon || ''} ${t.name}`.trim(), `${t.workStates.length} estados, ${t.workFields.length} campos`, () => openTypes(t.id))),
   ];
 }

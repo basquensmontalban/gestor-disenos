@@ -258,6 +258,7 @@ function driveName(f, w) {
     const vcode = st.getVariant(st.getSample(f.sampleId)?.variantId)?.code || w.code;
     return free((n) => [vcode, slug(w.name), 'muestra', two(n)].filter(Boolean).join('_') + '.jpg');
   }
+  if (f.kind === 'photo' && st.getVariant(f.variantId)) { const v = st.getVariant(f.variantId); return free((n) => [v.code, slug(w.name), slug(st.optValue(v, f.val)?.x.name || ''), 'foto', two(n)].filter(Boolean).join('_') + '.jpg'); }
   if (f.kind === 'photo') return free((n) => [w.code, slug(w.name), 'foto', two(n)].filter(Boolean).join('_') + '.jpg');
   const code = st.getVariant(f.variantId)?.code || w.code;
   const role = slug(f.role || 'archivo') || 'archivo';

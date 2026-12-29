@@ -3,8 +3,11 @@ import * as st from './store.js';
 import * as g from './google.js';
 import { blobSet, blobGet } from './db.js';
 import { preparePhoto, makeThumb, keepsAlpha, fmtSize } from './media.js';
-import { cfg, kindOf, measure, evaluate } from './checks.js';
+import { cfg, kindOf, measure, evaluate, printSupports } from './checks.js';
 import { guessRole, PHOTO_TAGS } from './types.js';
+import { fitSize, reduceScan, cmAt, PPP } from './scale.js';
+import { valueOptions } from './variants.js';
+import { afterPhoto, phases, usesPhases } from './phases.js';
 import { h, icon, badge, field, toast, download, select, setKids, openSheet } from './ui.js';
 
 const MIME = { svg: 'image/svg+xml', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', tif: 'image/tiff', tiff: 'image/tiff', stl: 'model/stl', webp: 'image/webp' };
@@ -13,16 +16,20 @@ const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
 export const looksLikePhoto = (file) => /^(jpe?g|hei[cf]|webp)$/.test(extOf(file.name)) || /^image\/(jpeg|hei[cf]|webp)$/.test(file.type || '');
 
 // Fotos: se reducen, se convierten a JPG y se guardan en el aparato hasta que suben a Drive.
-export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null, webSlot = null, ecoId = null } = {}) {
+export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null, webSlot = null, ecoId = null, phase = '', original = true, ids = false, variantId = null, val = '' } = {}) {
   let ok = 0;
+  const made = [];
   for (const file of files) {
     try {
       const p = await preparePhoto(file);
       const id = st.uid();
       await blobSet('t:' + id, p.thumb);
       await blobSet('p:' + id, p.full);
-      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '', ...(webSlot ? { webSlot } : {}), ...(ecoId ? { ecoId } : {}) });
+      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '', ...(webSlot ? { webSlot } : {}), ...(variantId ? { variantId, val } : {}), ...(ecoId ? { ecoId } : {}) });
       ok++;
+      made.push(id);
+      if (phase) st.updateFile(id, { phase, phaseBy: 'user' });
+      else if (workId && !variantId) await afterPhoto(st.getFile(id), p.thumb, original && isRaster({ orig: file.name }) ? file : null, p.reduced);
     } catch (e) {
       console.warn('foto', e);
       toast(/hei[cf]/i.test(file.name + file.type)
@@ -30,17 +37,17 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
         : `No se ha podido leer «${file.name}» como foto.`, { ms: 8000 });
     }
   }
-  return ok;
+  return ids ? made : ok;
 }
 
 // Adjuntos: se guardan tal cual, a tamaño completo. Si es un archivo de impresión o un escaneo, se comprueba al subirlo.
 // role: qué es (si no, se adivina por el nombre). pre: { meas, thumb } ya calculados (el modo escaneos los trae hechos).
-export async function addAttachments(files, { workId, variantId = null, role = null, pre = null } = {}) {
+export async function addAttachments(files, { workId, variantId = null, role = null, pre = null, more = null } = {}) {
   const type = st.getType(st.getWork(workId)?.type);
   for (const file of files) {
     const id = st.uid();
     const mime = file.type || MIME[extOf(file.name)] || 'application/octet-stream';
-    const rec = { id, kind: 'file', workId, variantId, role: role || guessRole(file.name, type), orig: file.name, mime, size: file.size };
+    const rec = { id, kind: 'file', workId, variantId, role: role || guessRole(file.name, type), orig: file.name, mime, size: file.size, ...(more || {}) };
     await blobSet('p:' + id, file);
     const wantCheck = cfg().mode === 'always' && !!kindOf(rec, type);
     let thumb = null;
@@ -114,16 +121,86 @@ export function openPhoto(fileId, { onChange } = {}) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   addEventListener('keydown', onKey);
   const bar = h('div', { class: 'vbar' });
+  const pv = !f.sampleId && st.getVariant(f.variantId);
   const fill = () => setKids(bar, 
-    w && !(f.sampleId && st.getSample(f.sampleId)) ? h('button', { class: 'btn small', disabled: w.cover === f.id || (!w.cover && st.coverOf(w)?.id === f.id), onclick: () => { st.updateWork(w.id, { cover: f.id }); toast('Foto principal cambiada'); fill(); } }, icon('star'), 'Principal') : null,
-    f.ecoId ? null : select(PHOTO_TAGS, f.tag || '', { class: 'btn small', style: 'width:auto', onchange: (e) => st.updateFile(f.id, { tag: e.target.value }) }),
+    pv ? h('button', { class: 'btn small', disabled: st.ownPhotos(pv.id)[0]?.id === f.id, onclick: () => { st.updateVariant(pv.id, { cover: f.id }); toast('Será la primera'); fill(); } }, icon('star'), 'La primera') : null,
+    pv && st.hasOpts(pv) ? select(valueOptions(pv), f.val || '', { class: 'btn small', style: 'width:auto', 'aria-label': 'De qué variante es', onchange: (e) => st.updateFile(f.id, { val: e.target.value }) }) : null,
+    w && !pv && !(f.sampleId && st.getSample(f.sampleId)) ? h('button', { class: 'btn small', disabled: w.cover === f.id || (!w.cover && st.coverOf(w)?.id === f.id), onclick: () => { st.updateWork(w.id, { cover: f.id }); toast('Foto principal cambiada'); fill(); } }, icon('star'), 'Principal') : null,
+    h('button', { class: 'btn small', onclick: () => downloadFull(f) }, icon('download'), scanFor(f) ? 'Esta foto' : 'Descargar'),
+    usesPhases(w) && !f.sampleId && !pv ? select([['', 'Sin fase'], ...phases()], f.phase || '', { class: 'btn small', style: 'width:auto', 'aria-label': 'Fase', onchange: (e) => { const p = { phase: e.target.value, phaseBy: 'user' }; st.updateFile(f.id, p); const x = scanFor(f); if (x) st.updateFile(x.id, p); } }) : null,
+    f.ecoId || pv ? null : select(PHOTO_TAGS, f.tag || '', { class: 'btn small', style: 'width:auto', onchange: (e) => st.updateFile(f.id, { tag: e.target.value }) }),
     h('button', { class: 'btn small danger', onclick: () => { st.trashFile(f.id); close(); toast('Foto eliminada', { action: 'Deshacer', onAction: () => { st.restoreFile(f.id); onChange?.(); } }); } }, icon('trash'), 'Eliminar'),
   );
   fill();
+  const scan = scanFor(f);
   const v = h('div', { class: 'viewer' },
     h('div', { class: 'vtop' }, h('span', {}, f.dname || f.orig || ''), h('button', { class: 'icon-btn light', 'aria-label': 'Cerrar', onclick: close }, icon('x'))),
-    img, bar);
+    img, bar,
+    scan ? h('div', { class: 'vbar vscan' }, h('span', {}, 'Escaneo'), scanButtons(scan)) : null);
   document.body.append(v);
+}
+
+// ── Descargar escaneos ─────────────────────────────────────
+const nf = (n) => Number(n).toLocaleString('es-ES');
+const baseName = (f) => String(f.dname || f.orig || 'archivo').replace(/\.[^.]+$/, '');
+export const SCAN_BOX = [3600, 4800];
+// La medida más exigente de lo que se imprime (Ajustes › Comprobaciones), o la puesta a mano en Fotos y archivos.
+export function scanBox() {
+  const own = +st.S.settings.scanLong;
+  if (own > 0) return [1, own];
+  const all = st.types().flatMap((t) => printSupports(t)).map((x) => x.size).filter((x) => x?.[0] > 0 && x?.[1] > 0);
+  return all.length ? [Math.max(...all.map((x) => Math.min(...x))), Math.max(...all.map((x) => Math.max(...x)))] : SCAN_BOX;
+}
+export const scanMB = () => +st.S.settings.scanMB || 20;
+const isRaster = (f) => /^(tiff?|png|jpe?g|webp)$/.test(extOf(f.orig || f.dname));
+export const scansOf = (workId) => { const t = st.getType(st.getWork(workId)?.type); return st.attachmentsOf(workId).filter((f) => isRaster(f) && ((t?.scanRoles || []).includes(f.role) || f.role === 'escaneo' || /^tiff?$/.test(extOf(f.orig || f.dname)))); };
+// El escaneo del que sale una foto: el del mismo nombre, o el único que tenga la obra.
+export function scanFor(photo) {
+  if (!photo.workId || photo.sampleId) return null;
+  if (photo.variantId) return null;
+  const list = scansOf(photo.workId), b = (f) => st.norm(String(f.orig || '').replace(/\.[^.]+$/, ''));
+  return list.find((f) => f.photoId === photo.id) || list.find((f) => !f.photoId && b(f) && b(f) === b(photo)) || (list.length === 1 && st.photosOf(photo.workId).length === 1 ? list[0] : null);
+}
+const noFile = (e) => toast(navigator.onLine ? 'No se ha podido descargar: ' + e.message : 'Sin conexión: este archivo está en Drive.', { ms: 7000 });
+export async function downloadFull(f, say = () => {}) {
+  try {
+    say('Descargando…');
+    const blob = await g.fileBlob(f);
+    if (!blob) return toast('Este archivo todavía no ha subido desde el otro aparato.');
+    download(f.dname || f.orig || 'archivo', blob);
+  } catch (e) { noFile(e); } finally { say(null); }
+}
+export async function downloadReduced(f, say = () => {}) {
+  try {
+    say('Descargando…');
+    const blob = await g.fileBlob(f);
+    if (!blob) return toast('Este archivo todavía no ha subido desde el otro aparato.');
+    const r = await reduceScan(blob, f.orig || f.dname, { box: scanBox(), maxMB: scanMB(), onStep: (k) => say(`Preparando ${Math.round(k * 100)} %`) });
+    download(`${baseName(f)}_${r.w}x${r.h}_${PPP}ppp.jpg`, r.blob);
+    toast(`Lista: ${nf(r.w)} × ${nf(r.h)} px, ${fmtSize(r.blob.size)}`);
+  } catch (e) { noFile(e); } finally { say(null); }
+}
+// Los dos botones de un escaneo. Mientras trabaja, el botón enseña cómo va.
+export function scanButtons(f, cls = 'btn small') {
+  const make = (ic, label, sub, run) => {
+    const t = h('span', {}, label), b = h('button', { class: cls, type: 'button', title: sub, onclick: async () => {
+      box.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+      await run(f, (s) => { t.textContent = s || label; });
+      box.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+    } }, icon(ic), t);
+    return b;
+  };
+  const m = f.meas?.w ? f.meas : null, z = m ? fitSize(m.w, m.h, scanBox()) : null;
+  const box = h('div', { class: 'btn-row scanbtns' },
+    make('download', `Tamaño real${f.size ? ' · ' + fmtSize(f.size) : ''}`, 'El archivo original, tal cual', downloadFull),
+    make('image', z ? `Recomendado · ${nf(z.w)} × ${nf(z.h)}` : 'Tamaño recomendado', `JPG a ${PPP} ppp, para webs y editores`, downloadReduced));
+  return box;
+}
+export function scanHint(f) {
+  const m = f.meas?.w ? f.meas : null;
+  if (!m) return `Recomendado: un JPG a ${PPP} ppp que abre cualquier web o editor.`;
+  const z = fitSize(m.w, m.h, scanBox());
+  return `Recomendado: un JPG que imprime a ${PPP} ppp hasta ${cmAt(z.w)} × ${cmAt(z.h)} cm${z.k < 1 ? '' : ' (el escaneo no da para más: no se amplía)'}.`;
 }
 
 // Abre un adjunto: lo pendiente de subir o lo descargado de Drive.
@@ -194,6 +271,7 @@ export function openFile(id, { onChange } = {}) {
       h('div', { class: vars.length ? 'grid2' : '' },
         field('Qué es', select(roles.map((r) => [r, r]), f.role || 'archivo', { onchange: (e) => upd({ role: e.target.value }) })),
         vars.length ? field('Es para', select([['', 'Toda la obra'], ...vars.map((v) => [v.id, `${v.code} · ${v.supportName}`])], f.variantId || '', { onchange: (e) => upd({ variantId: e.target.value || null }) })) : null),
+      usesPhases(w) && /^(tiff?|png|jpe?g|webp|svg|ai|eps)$/.test(extOf(f.orig || f.dname)) ? field('Fase', select([['', 'Sin fase'], ...phases()], f.phase || '', { onchange: (e) => upd({ phase: e.target.value, phaseBy: 'user' }) })) : null,
       ev ? h('div', { class: 'card', style: 'padding-top:10px' },
         ev.status === 'pending'
           ? h('p', { class: 'muted' }, busy ? 'Comprobando…' : 'Sin comprobar todavía.')
@@ -202,8 +280,9 @@ export function openFile(id, { onChange } = {}) {
         h('p', { class: 'hint' }, ev.kind === 'scan' ? 'Los avisos informan; no impiden nada.' : 'Los avisos informan; no impiden nada. Las reglas se cambian en Ajustes › Comprobaciones.'))
         : c.mode !== 'off' && (type?.printRoles || type?.scanRoles) && /^(png|tiff?|jpe?g|webp)$/.test(extOf(f.orig))
           ? h('p', { class: 'hint' }, `Se comprueban los archivos marcados como ${[...(type.printRoles || []), ...(type.scanRoles || [])].map((r) => '«' + r + '»').join(', ')}.`) : null,
+      w && scansOf(w.id).some((x) => x.id === id) ? h('div', { class: 'scanbox' }, h('b', {}, 'Descargar'), scanButtons(f), h('p', { class: 'hint' }, scanHint(f))) : null,
       h('div', { class: 'btn-row' },
-        h('button', { class: 'btn small', onclick: () => openAttachment(f) }, icon('download'), isImg || f.mime === 'application/pdf' ? 'Abrir' : 'Descargar'),
+        /tiff/.test(f.mime || '') ? null : h('button', { class: 'btn small', onclick: () => openAttachment(f) }, icon('download'), isImg || f.mime === 'application/pdf' ? 'Abrir' : 'Descargar'),
         h('button', { class: 'btn small danger', onclick: () => { st.trashFile(id); s.close(); toast('Archivo eliminado', { action: 'Deshacer', onAction: () => { st.restoreFile(id); onChange?.(); } }); } }, icon('trash'), 'Eliminar')),
     ];
   }, { live: true, onClose: () => onChange?.() });
