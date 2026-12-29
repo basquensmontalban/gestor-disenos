@@ -324,7 +324,7 @@ export async function uploadPhase({ files = null } = {}) {
         // El original de una imagen que solo estaba reducida se une a su foto; si no había ninguna, se crea la foto.
         const twin = vector ? null : imagesOf(r.workId).find((x) => x.photo && !x.file && x.phase === r.phase);
         if (twin) more.photoId = twin.photo.id;
-        else if (!vector && !/^tiff?$/.test(extOf(r.f.name))) { const [id] = await addPhotos([r.f], { workId: r.workId, phase: r.phase, ids: true }); if (id) more.photoId = id; }
+        else if (!vector) { const [id] = await addPhotos([r.f], { workId: r.workId, phase: r.phase, ids: true }); if (id) more.photoId = id; }
         await addAttachments([r.f], { workId: r.workId, role: vector ? ((type?.fileRoles || []).includes('vector') ? 'vector' : 'archivo') : 'escaneo', more });
         done.push(r);
       } catch (e) { console.warn(e); fail.push(r); }

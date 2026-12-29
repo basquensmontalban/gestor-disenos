@@ -192,7 +192,7 @@ export function placesSheet() {
     const all = countedList(), rows = st.allPlaces();
     return [
       h('p', { class: 'muted', style: 'margin-top:0' }, 'Apaga «Se ofrece en la web» en los sitios donde las piezas no están disponibles para un pedido: una tienda en depósito, una feria…'),
-      rows.map((p) => { const n = st.sumBy(all, (v) => st.placesOf(v.id).find((x) => x.place === p)?.n || 0), money = st.sumBy(all, (v) => (st.placesOf(v.id).find((x) => x.place === p)?.n || 0) * (st.priceGross(v) || 0));
+      rows.map((p) => { const n = st.sumBy(all, (v) => st.placesOf(v.id).find((x) => x.place === p)?.n || 0), money = st.sumBy(all, (v) => (st.placesOf(v.id).find((x) => x.place === p)?.n || 0) * (st.unitValue(v, st.priceGross) || 0));
         return toggle(p, !st.placeCfg(p).away, `${plural(n, 'pieza', 'piezas')}${money ? ', ' + st.fmtMoney(money) : ''} · se ofrece en la web`, (on) => { st.putPlace(p, { away: !on }); }); }),
       !rows.length ? h('p', { class: 'muted' }, 'Todavía no hay ninguno. Salen solos al escribir dónde está cada pieza.') : null,
       h('div', { class: 'btn-row', style: 'margin-top:14px' }, h('button', { class: 'btn small', onclick: () => openWords('location') }, icon('edit'), 'Añadir, cambiar nombres o quitar')),
@@ -273,7 +273,7 @@ const csv = (head, rows) => '\ufeff' + [head, ...rows].map((r) => r.map((x) => (
 const MOVE_HEAD = ['Id', 'Fecha', 'Qué ha pasado', 'Código', 'Producto', 'Unidades', 'Lugar', 'Al lugar', 'Nota', 'Lo apuntó'];
 export const movesCsv = () => csv(MOVE_HEAD, st.allMoves().filter(live).map((m) => { const id = m.variantId || m.matId, home = st.homeOf(id); return [m.id, m.date, kindName(m.kind), st.getVariant(id)?.code || '', m.matId ? st.getMaterial(id).name : st.workTitle(st.getWork(st.getVariant(id).workId)), +m.n, m.place || home, m.kind === 'traslado' ? m.to || home : '', m.note || '', st.person(m.by)?.name || '']; }));
 export const stockCsv = () => csv(['Id', 'Código', 'Producto', 'Versión', 'Lugar', 'Unidades', 'Reservadas', 'Precio con IVA', 'Valor', 'Coste de material', 'Recuento'], [
-  ...countedList().flatMap((v) => st.placesOf(v.id).map((p, i) => { const pr = st.priceGross(v); return [v.id, v.code, st.workTitle(st.getWork(v.workId)), [v.supportName, v.label].filter(Boolean).join(' · '), p.place, p.n, i ? '' : st.heldOf(v), pr ?? '', pr === null ? '' : st.round(pr * p.n), v.costMat === null || v.costMat === undefined ? '' : st.round(v.costMat * p.n), '']; })),
+  ...countedList().flatMap((v) => st.placesOf(v.id).map((p, i) => { const pr = st.unitValue(v, st.priceGross); return [v.id, v.code, st.workTitle(st.getWork(v.workId)), [v.supportName, v.label].filter(Boolean).join(' · '), p.place, p.n, i ? '' : st.heldOf(v), pr ?? '', pr === null ? '' : st.round(pr * p.n), v.costMat === null || v.costMat === undefined ? '' : st.round(v.costMat * p.n), '']; })),
   ...st.allMaterials().flatMap((m) => st.placesOf(m.id).map((p) => [m.id, '', m.name, 'Material', p.place, p.n, '', '', '', +m.price > 0 ? st.round(m.price * p.n) : '', ''])),
 ]);
 export const materialsCsv = () => csv(['Material', 'Clase', 'Queda', 'Unidad', 'Avisar en', 'Toca comprar', 'Lugar', 'Proveedor', 'Precio por unidad', 'Valor', 'Enlace', 'Notas'], st.allMaterials().map((m) => [m.name, MATERIAL_CATS.find((x) => x[0] === m.cat)?.[1] || '', st.matQty(m), unitName(m.unit), m.min ?? '', st.matLow(m) ? 'sí' : 'no', m.place, m.supplier, m.price ?? '', +m.price > 0 ? st.round(m.price * st.matQty(m)) : '', m.url, m.notes]));
@@ -454,7 +454,7 @@ function searchBox(fill) {
   return h('div', { class: 'search', style: 'margin-top:10px' }, icon('search'), q);
 }
 function itemRow(v) {
-  const w = st.getWork(v.workId), cover = st.coverOf(w), held = st.heldOf(v), pr = st.priceGross(v);
+  const w = st.getWork(v.workId), cover = st.coverOf(w), held = st.heldOf(v), pr = st.unitValue(v, st.priceGross);
   const pl = st.placesOf(v.id).filter((p) => p.n);
   return h('button', { class: 'row', onclick: () => openStock(v.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('image')), cover ? thumbImg(cover) : null),
@@ -469,7 +469,7 @@ function piecesView() {
   const F = { '': () => true, pocas: (v) => st.isLow(v) && !st.getWork(v.workId).dest, reserva: (v) => st.heldOf(v) > 0, cero: (v) => !(+v.qty > 0) };
   const at = (v) => (place ? st.placesOf(v.id).find((p) => p.place === place)?.n || 0 : +v.qty);
   const sel = all.filter(inPlace);
-  const value = st.sumBy(sel, (v) => at(v) * (st.priceGross(v) || 0)), cost = st.sumBy(sel, (v) => at(v) * (+v.costMat || 0));
+  const value = st.sumBy(sel, (v) => at(v) * (st.unitValue(v, st.priceGross) || 0)), cost = st.sumBy(sel, (v) => at(v) * (st.unitValue(v, (x) => +x.costMat || 0) || 0));
   const noPrice = sel.filter((v) => at(v) > 0 && st.priceGross(v) === null).length;
   const loose = st.works().filter((w) => !w.dest && !st.variantsOf(w.id).length && (st.getType(w.type)?.supports || []).some((x) => x.original && !x.hidden)).length;
   const uncounted = st.works().flatMap((w) => st.variantsOf(w.id)).filter((v) => !v.onDemand && !st.counted(v));

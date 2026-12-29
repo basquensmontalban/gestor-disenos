@@ -14,7 +14,7 @@ export const kindKey = (typeId, code) => `${typeId}:${code}`;
 const CORE = { material: { id: 'material', label: 'Material', kind: 'suggest', core: true }, finish: { id: 'finish', label: 'Acabado', kind: 'suggest', core: true } };
 const factoryOf = (type, code) => PRODUCT_KINDS[kindKey(type?.id, code)] || PRODUCT_KINDS[code] || null;
 // Datos de cualquier producto que también se pueden copiar de uno a otro.
-export const COPIED = [['price', 'Precio'], ['costMat', 'Coste de material'], ['hours', 'Mano de obra'], ['phase', 'Fase del diseño'], ['opts', 'Variantes (tallas, colores…) y lo que suma cada una'], ['channels', 'Dónde se vende'], ['sec', 'Sección de la web'], ['how', 'Cómo se produce (bajo demanda, método)']];
+export const COPIED = [['price', 'Precio'], ['costMat', 'Coste de material'], ['hours', 'Mano de obra'], ['phase', 'Fase del diseño'], ['opts', 'Variantes (tallas, colores…)'], ['channels', 'Dónde se vende'], ['sec', 'Sección de la web'], ['how', 'Cómo se produce (bajo demanda, método)']];
 
 // La definición de una casilla, la lleve o no este producto.
 function defOf(type, code, id) {
@@ -113,7 +113,11 @@ export function commonData(v, k = kindFor(v)) {
   for (const id of ['price', 'costMat', 'hours']) if (keep(id) && isSet(v[id])) out[id] = v[id];
   if (keep('channels') && isSet(v.channels)) out.channels = [...v.channels];
   if (keep('phase') && v.phase) out.phase = v.phase;
-  if (keep('opts') && st.hasOpts(v)) Object.assign(out, { opts: st.clone(v.opts), ...(isSet(v.combos) ? { combos: st.clone(v.combos) } : {}) });
+  if (keep('opts') && st.hasOpts(v)) {
+    // Los precios de cada combinación viajan solo si se copian el precio y el coste.
+    const combos = Object.fromEntries(st.combosOf(v, { all: true }).map((c) => [c.key, { ...(c.off ? { off: true } : {}), price: keep('price') ? c.price : null, costMat: keep('costMat') ? c.costMat : null }]));
+    Object.assign(out, { opts: v.opts.map((a) => ({ ...a, values: a.values.map(({ plus, cost, ...x }) => ({ ...x })) })), combos, byCombo: true });
+  }
   if (keep('sec') && v.shop?.sec) out.sec = v.shop.sec;
   if (keep('how')) Object.assign(out, { onDemand: !!v.onDemand, method: v.method, scal: v.scal || null });
   for (const d of k.fields) if (!d.off && keep(d.id) && isSet(valueOf(v, d.id))) { if (d.core) out[d.id] = valueOf(v, d.id); else out.fields[d.id] = st.clone(valueOf(v, d.id)); }
@@ -148,7 +152,7 @@ export function refill(vid, src) {
   if (!v) return null;
   const old = st.clone(v), k = kindFor(v), type = k.type;
   const { data, from } = startData(type.id, v.support, src, vid);
-  const empty = src === 'empty' ? { price: null, costMat: null, hours: null, phase: '', opts: [], combos: {}, material: '', finish: '', channels: [], fields: Object.fromEntries(Object.keys(v.fields || {}).map((x) => [x, ''])) } : {};
+  const empty = src === 'empty' ? { price: null, costMat: null, hours: null, phase: '', opts: [], combos: {}, byCombo: false, material: '', finish: '', channels: [], fields: Object.fromEntries(Object.keys(v.fields || {}).map((x) => [x, ''])) } : {};
   const p = asPatch(data);
   if (p.onDemand === v.onDemand) { delete p.onDemand; delete p.qty; }
   st.updateVariant(vid, { ...empty, ...p, fields: { ...(empty.fields || {}), ...(p.fields || {}) }, seed: from });
@@ -180,7 +184,7 @@ export function nextStep(v) {
   const last = st.samplesOf(v.id)[0];
   if (v.state === 'Publicada') return v.onDemand ? { id: 'sell', label: 'Apuntar una venta' } : +v.qty > 0 ? { id: 'sell', label: 'Vendida una' } : { id: 'stock', label: v.qty === null || v.qty === undefined ? 'Decir cuántas hay' : 'Reponer' };
   if (v.state === 'Pausada') return { id: 'publish', label: 'Volver a ponerlo a la venta' };
-  const toSell = { id: 'publish', label: 'Ponerlo a la venta', hint: isSet(v.price) ? '' : 'Antes falta el precio' };
+  const toSell = { id: 'publish', label: 'Ponerlo a la venta', hint: st.priced(v) ? '' : 'Antes falta el precio' };
   if (v.state === 'Aprobada') return toSell;
   if (v.state !== 'Borrador' && v.state !== 'Muestra pedida') return null;
   if (last && !last.decision) return last.received ? { id: 'decide', label: 'Valorar la muestra', sample: last.id } : { id: 'arrived', label: 'Ha llegado la muestra', sample: last.id };

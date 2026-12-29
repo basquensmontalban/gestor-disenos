@@ -2,7 +2,7 @@
 import * as st from './store.js';
 import * as g from './google.js';
 import { blobSet, blobGet } from './db.js';
-import { preparePhoto, makeThumb, keepsAlpha, fmtSize } from './media.js';
+import { preparePhoto, isTiff, makeThumb, keepsAlpha, fmtSize } from './media.js';
 import { cfg, kindOf, measure, evaluate, printSupports } from './checks.js';
 import { guessRole, PHOTO_TAGS } from './types.js';
 import { fitSize, reduceScan, cmAt, PPP } from './scale.js';
@@ -21,6 +21,7 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
   const made = [];
   for (const file of files) {
     try {
+      if (isTiff(file) && file.size > 3e7) toast(`Preparando «${file.name}»…`);
       const p = await preparePhoto(file);
       const id = st.uid();
       await blobSet('t:' + id, p.thumb);
@@ -29,15 +30,34 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
       ok++;
       made.push(id);
       if (phase) st.updateFile(id, { phase, phaseBy: 'user' });
-      else if (workId && !variantId) await afterPhoto(st.getFile(id), p.thumb, original && isRaster({ orig: file.name }) ? file : null, p.reduced);
+      else if (workId && !variantId) await afterPhoto(st.getFile(id), p.thumb, original && !isTiff(file) && isRaster({ orig: file.name }) ? file : null, p.reduced);
+      if (!phase && workId && !variantId && !sampleId && original && isTiff(file)) await keepTiff(file, st.getFile(id));
     } catch (e) {
       console.warn('foto', e);
+      if (isTiff(file)) {
+        // No se pierde: en una obra o en un producto se guarda tal cual, como archivo.
+        const keep = workId && !sampleId && original && !phase;
+        if (keep) await addAttachments([file], { workId, variantId });
+        toast(`No se puede hacer la foto de «${file.name}»: ${e.why || 'no se ha podido leer'}. ${keep ? 'El archivo sí se ha guardado, en «Archivos». ' : ''}Para verla como foto, guárdala en JPG o en TIFF normal (RGB).`, { ms: 12000 });
+        continue;
+      }
       toast(/hei[cf]/i.test(file.name + file.type)
         ? 'No se ha podido convertir la foto HEIC. En el iPhone: Ajustes › Cámara › Formatos › «Máxima compatibilidad».'
         : `No se ha podido leer «${file.name}» como foto.`, { ms: 8000 });
     }
   }
   return ids ? made : ok;
+}
+
+// El TIFF del que sale una foto se guarda siempre entero, unido a ella. Si la obra ya lo tenía, no se repite.
+async function keepTiff(file, photo) {
+  const { workId, phase = '', phaseBy = '' } = photo, ph = phase ? { phase, phaseBy } : {};
+  const list = scansOf(workId);
+  if (list.some((f) => f.photoId === photo.id)) return;
+  const same = list.find((f) => f.orig === file.name && f.size === file.size);
+  if (!same) return addAttachments([file], { workId, role: 'escaneo', more: { ...ph, photoId: photo.id } });
+  if (!same.photoId || !st.getFile(same.photoId) || st.getFile(same.photoId).trashed) st.updateFile(same.id, { photoId: photo.id, ...(same.phase ? {} : ph) });
+  if (same.phase && same.phase !== phase) st.updateFile(photo.id, { phase: same.phase, phaseBy: same.phaseBy });
 }
 
 // Adjuntos: se guardan tal cual, a tamaño completo. Si es un archivo de impresión o un escaneo, se comprueba al subirlo.

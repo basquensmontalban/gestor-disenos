@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.18.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.19.1 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -126,7 +126,7 @@ Para pasar a la app un montón de ilustraciones escaneadas, una ficha por imagen
 - **No hay botón de guardar**: cada campo se guarda al salir de él.
 - **Estado**: un toque lo pasa al paso siguiente. Los pasos dependen del tipo. Al lado, el **destino**: vendida, regalada, nuestra o descartada.
 - **Datos del tipo**: lo que hace falta para repetir la pieza (barro, cocciones y esmalte en cerámica; madera y gubias en talla…). Todo es opcional.
-- **Fotos**: se reducen solas a 1.600 px y las HEIC del iPhone pasan a JPG. Toca una foto para hacerla principal, etiquetarla o eliminarla. Los originales, en vuestro álbum de Google Fotos.
+- **Fotos**: se reducen solas a 1.600 px y las HEIC del iPhone pasan a JPG. También se puede elegir un TIFF: la app hace la foto y, en una obra, guarda el escaneo entero unido a ella (si no puede leerlo, lo deja en «Archivos» y dice por qué). Toca una foto para hacerla principal, etiquetarla o eliminarla. Los originales, en vuestro álbum de Google Fotos.
 - **Archivos**: SVG, PNG de impresión, PDF, STL… Se guardan tal cual. El rol (vector, clara, oscura, ficha técnica…) se propone solo y se puede cambiar. Toca un archivo para ver su ficha.
 - **Revisar**: márcalo cuando falte un dato. Lo que no se sabe se deja vacío.
 - **Historial**: quién cambió qué, con «Recuperar el anterior».
@@ -170,7 +170,7 @@ Es lo primero de la ficha de cada obra: camiseta, lámina, original, postal, ser
 En la ficha de cada producto:
 
 - **Variantes**: en qué cambia (color, talla, tamaño, marco, papel…). Toca «+ Color», marca los que hay y escribe los que falten. Como mucho tres, que es lo que admiten las tiendas.
-- **Precios y combinaciones**: lo que suma cada opción al precio y al coste (XXL, 3 € más), las combinaciones que no hacéis y el precio propio de alguna. Se ve el margen de cada una.
+- **Precio y margen**: con variantes no hay precio general. Una tabla lleva el precio, el coste y el margen de cada combinación, y se quitan las que no hacéis. «Poner lo mismo a» rellena todas de una vez, o solo las de un tamaño, un papel o un color. Al añadir una opción nueva, la app le pone el precio de las demás si es el mismo en todas; si no, queda sin precio y lo pide antes de publicar. Al elegir un proveedor, su precio va a las del tamaño o la calidad que indica.
 - **Fotos del producto**: las suyas, aparte de las del diseño, agrupadas por color. Se pueden añadir varias a la vez; si el nombre del archivo lleva el color, van solas a su sitio. Al tocar una se cambia de qué variante es o se pone la primera.
 - **Existencias**: cuántas hay de cada variante. Al apuntar una venta, la app pregunta cuál.
 - El siguiente producto de ese tipo sale con las mismas variantes y precios, sin las fotos ni las unidades.

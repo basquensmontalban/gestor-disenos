@@ -10,7 +10,7 @@ import { seedMoves, adoptOldQty, recount, dropCache, renamePlace, setCount, pick
 export * from './ledger.js';
 export * from './kinds.js';
 export * from './options.js';
-import { asCombo, comboLabel } from './options.js';
+import { asCombo, comboLabel, eachCombo, hasOpts, mirror } from './options.js';
 
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
@@ -457,8 +457,8 @@ export function createWork(data = {}) {
 
 const show = (v) => {
   if (v === null || v === undefined || v === '') return '';
-  if (Array.isArray(v)) return v.map((x) => person(x)?.name || x).join(', ');
-  if (typeof v === 'object') return v.on !== undefined ? (v.on ? 'Sí' + (v.note ? ': ' + v.note : '') : 'No') : v.ceded !== undefined ? (v.ceded ? 'Sí' + (v.date ? ' (' + v.date + ')' : '') : 'No') : JSON.stringify(v);
+  if (Array.isArray(v)) return v.map((x) => (Array.isArray(x?.values) ? x.values.map((y) => y.name).join(', ') : person(x)?.name || x)).filter((x) => x !== '').join(', ');
+  if (typeof v === 'object') return v.on !== undefined ? (v.on ? 'Sí' + (v.note ? ': ' + v.note : '') : 'No') : v.ceded !== undefined ? (v.ceded ? 'Sí' + (v.date ? ' (' + v.date + ')' : '') : 'No') : Object.values(v).every((x) => x && typeof x === 'object' && 'price' in x) ? [...new Set(Object.values(v).filter((x) => !x.off && hasNum(x.price)).map((x) => +x.price))].sort((a, b) => a - b).map(fmtMoney).join(', ') : JSON.stringify(v);
   if (v === true) return 'Sí';
   if (v === false) return 'No';
   return String(v);
@@ -604,6 +604,7 @@ export function createVariant(workId, supportCode, data = {}) {
     method: sup?.method || (type?.handmade ? 'unica' : 'digital'), scal: null, state: 'Borrador', url: '',
     ready: { fotos: false, ficha: false, gpsr: false }, fields: {}, ...data,
   };
+  mirror(v);
   S.variants[v.id] = v;
   seedMoves(S);
   recodeVariants(w, t);
@@ -648,6 +649,7 @@ export function updateVariant(id, patch) {
     }
   }
   if (!changes.length && !dirty) return v;
+  mirror(v);
   if ('support' in rest) {
     const sup = supportOf(type, v.support);
     v.supportName = sup?.name || v.supportName;
@@ -739,7 +741,9 @@ export function marginOf(v, channel = null) {
 // Un margen por cada canal donde se vende (o uno solo, sin comisiones, si todavía no tiene canal).
 export function marginsOf(v) {
   const chs = (v.channels || []).filter((c) => (S.settings.channels || []).includes(c));
-  return (chs.length ? chs : [null]).map((c) => marginOf(v, c)).filter(Boolean);
+  // Con variantes, el de la combinación que deja menos.
+  const one = (c) => (hasOpts(v) ? eachCombo(v).map((x) => marginOf(x.v, c)).filter(Boolean).sort((a, b) => a.pct - b.pct)[0] : marginOf(v, c));
+  return (chs.length ? chs : [null]).map(one).filter(Boolean);
 }
 // El peor margen de la variante: es el que conviene vigilar.
 export const worstMargin = (v) => marginsOf(v).sort((a, b) => a.pct - b.pct)[0] || null;

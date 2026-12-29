@@ -47,14 +47,13 @@ function exportCsv(list) {
   const head = ['Código', 'Obra', 'Tipo', 'Autor', 'Producto', 'Versión', 'Estado', 'Cantidad', 'Precio', 'IVA %', 'Precio sin IVA', 'Material', 'Horas', 'Mano de obra', 'Canal', 'Comisión', 'Envío', 'Reserva', 'Margen', 'Margen %', 'Método', 'Escalabilidad', 'Material (texto)', 'Acabado', 'Ubicación'];
   const lines = [head.map(q).join(';')];
   for (const r of list) {
-    const ms = st.marginsOf(r.v);
-    for (const m of ms.length ? ms : [null]) {
+    for (const { c, v: x } of st.eachCombo(r.v)) { const ms = st.marginsOf(x); for (const m of ms.length ? ms : [null]) {
       lines.push([
-        q(r.v.code), q(r.name), q(st.getType(r.w.type)?.name || ''), q(st.personNames(r.w.authors)), q(r.v.supportName), q(r.v.label), q(r.state), q(qtyText(r.v)),
-        n(r.v.price), n(r.v.vat), n(m?.net), n(r.v.costMat), n(r.v.hours), n(m?.labor), q(m?.channel || ''), n(m?.fee), n(m?.ship), n(m?.reserve), n(m?.margin), n(m?.pct),
+        q(c?.code || r.v.code), q(r.name), q(st.getType(r.w.type)?.name || ''), q(st.personNames(r.w.authors)), q(r.v.supportName), q([r.v.label, c?.label].filter(Boolean).join(' · ')), q(r.state), q(c && !r.v.onDemand ? st.comboQty(r.v.id, c.key) : qtyText(r.v)),
+        n(x.price), n(r.v.vat), n(m?.net), n(x.costMat), n(r.v.hours), n(m?.labor), q(m?.channel || ''), n(m?.fee), n(m?.ship), n(m?.reserve), n(m?.margin), n(m?.pct),
         q(METHODS[r.v.method]?.name || ''), q(st.menuName('scal', st.scalOf(r.v))), q(r.v.material), q(r.v.finish), q(r.v.location),
       ].join(';'));
-    }
+    } }
   }
   download(`numeros-${st.ymd()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   toast('CSV guardado. Lleva costes y márgenes: es para vosotros, no para la tienda.', { ms: 6000 });
@@ -86,7 +85,7 @@ export function renderNumbers(main) {
           h('td', {}, r.support),
           h('td', {}, r.state),
           h('td', {}, qtyText(r.v)),
-          h('td', { style: 'text-align:right' }, st.fmtMoney(r.v.price)),
+          h('td', { style: 'text-align:right' }, st.rangeText(r.v)),
           h('td', { style: 'text-align:right' }, r.m ? st.fmtMoney(r.m.cost) : ''),
           h('td', {}, ms.map((m) => h('div', {}, h('span', { class: 'mdot ' + m.level }), st.fmtMoney(m.margin), m.channel ? h('small', { class: 'muted' }, ' ' + m.channel) : null))),
           h('td', { style: 'text-align:right' }, ms.map((m) => h('div', {}, m.pct + ' %'))),

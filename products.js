@@ -11,7 +11,7 @@ import { openStock } from './stock.js';
 import { sampleRow, newSample, openSample } from './samples.js';
 import { supplierLink, unitCost, shipKnown, daysText, openSupplier } from './suppliers.js';
 import { listSheet } from './lists.js';
-import { variantsBlock, variantsSummary, photosBlock, comboStock, pickCombo, kindAxesBlock } from './variants.js';
+import { variantsBlock, variantsSummary, photosBlock, comboStock, pickCombo, priceTable, kindAxesBlock } from './variants.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, chips, suggestInput, tagsInput, nav, setKids } from './ui.js';
 
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
@@ -32,17 +32,20 @@ function sold(vid, refresh, combo = null) {
   toast(v?.onDemand ? 'Venta apuntada' : `Vendida una. Quedan ${v?.qty ?? 0}`, { action: 'Ver la venta', ms: 7000, onAction: () => openSale(x.id, refresh) });
 }
 function askPrice(vid, then) {
+  const v = st.getVariant(vid), none = st.hasOpts(v) ? st.unpriced(v) : null;
   const i = numInput('', { 'aria-label': 'Precio', enterkeyhint: 'done' });
-  const go = () => { const p = num(i.value); if (!(p > 0)) return toast('Escribe un precio'); st.updateVariant(vid, { price: st.round(p) }); s.close(); then(); };
+  const go = () => { const p = num(i.value); if (!(p > 0)) return toast('Escribe un precio'); if (none) st.editCombo(vid, none.map((c) => c.key), { price: st.round(p) }); else st.updateVariant(vid, { price: st.round(p) }); s.close(); then(); };
   i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   const s = openSheet('¿A qué precio?', () => [
+    none ? h('p', { class: 'muted', style: 'margin-top:0' }, `Falta el de ${none.length > 4 ? plural(none.length, 'variante', 'variantes') : none.map((c) => c.label).join(', ')}. ${none.length > 1 ? 'Si no es el mismo para todas, ponedlos en «Precio y margen».' : ''}`) : null,
     field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', h('div', { class: 'inline' }, i, h('span', { class: 'unit' }, '€'))),
     h('button', { class: 'btn block primary', onclick: go }, 'Guardar y ponerlo a la venta')]);
   setTimeout(() => i.focus(), 60);
 }
 async function publish(vid, refresh) {
   const v = st.getVariant(vid), w = st.getWork(v.workId);
-  if (!isSet(v.price) || !(+v.price > 0)) return askPrice(vid, () => publish(vid, refresh));
+  if (st.hasOpts(v) && !st.combosOf(v).length) return toast('Marca al menos una variante en «Precio y margen»', { ms: 6000 });
+  if (!st.priced(v)) return askPrice(vid, () => publish(vid, refresh));
   if (st.isPersonal(w) && !(await confirmSheet('Esta obra es personal', 'Si la pones a la venta deja de ser personal: volverá a verse en la vista normal y podrá ir a la tienda.', { ok: 'Ponerla a la venta' }))) return;
   const was = { state: v.state, on: !!v.shop?.on, sell: w.sell || '', channels: [...(v.channels || [])] };
   const web = !was.channels.length || was.channels.includes(st.shopChannel());
@@ -77,7 +80,7 @@ function productCard(v, refresh) {
       h('div', { class: 'row-main' },
         h('div', { class: 'row-title' }, productName(v)),
         h('div', { class: 'row-sub' }, [v.code, usesPhases(w) && v.phase ? phaseName(v.phase) : '', ...facts, st.hasOpts(v) ? plural(st.combosOf(v).length, 'variante', 'variantes') : '', stock].filter(Boolean).join(' · '))),
-      h('div', { class: 'price' }, st.priceRange(v) ? [...new Set(st.priceRange(v))].map((x) => st.fmtMoney(x)).join(' a ') : h('span', { class: 'muted', style: 'font-weight:400' }, 'Sin precio'), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null)),
+      h('div', { class: 'price' }, st.rangeText(v) || h('span', { class: 'muted', style: 'font-weight:400' }, 'Sin precio'), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null)),
     h('div', { class: 'pfoot' }, badge(st.menuName('variantStates', v.state), STATE_CLS[v.state] || ''), stepBtn(v, refresh, 'small')));
 }
 export function addProduct(workId, code, refresh) {
@@ -100,11 +103,23 @@ export function productsBlock(workId, refresh, setType) {
 function pickSupplier(vid, refresh) {
   const v0 = st.getVariant(vid), k = st.kindFor(v0);
   const use = (x, o) => {
-    const old = st.clone(st.getVariant(vid)), p = st.offerPatch(k, x, o);
-    st.updateVariant(vid, p);
+    const old = st.clone(st.getVariant(vid)), p = st.offerPatch(k, x, o), byOpts = st.hasOpts(old);
+    // Con variantes, el coste va a las de su tamaño o calidad; si el proveedor no dice cuál, a todas.
+    let hit = null;
+    if (byOpts) {
+      const cost = p.costMat, l = st.combosOf(old), key = (y) => st.norm(y).replace(/[^a-z0-9]+/g, ''), says = [o?.size, o?.quality, o?.finish].filter(Boolean).map(key);
+      const mine = st.axesOf(old).map((a, j) => l.filter((c) => says.some((y) => key(c.names[j]).length > 1 && (y.startsWith(key(c.names[j])) || key(c.names[j]).startsWith(y))))).filter((y) => y.length);
+      const sized = o?.size && st.axesOf(old).some((a) => a.id === 'tamano');
+      hit = mine.length ? l.filter((c) => mine.every((m) => m.includes(c))) : sized ? [] : l;
+      delete p.costMat; if (p.fields && sized) delete p.fields.medidas;
+      if (isSet(cost) && hit.length) st.editCombo(vid, hit.map((c) => c.key), { costMat: cost });
+      p.shown = cost;
+    }
+    const { shown, ...patch } = p;
+    st.updateVariant(vid, patch);
     s.close(); refresh();
-    const undo = { costMat: old.costMat, material: old.material, finish: old.finish, fields: Object.fromEntries(Object.keys(p.fields).map((id) => [id, old.fields?.[id] ?? ''])) };
-    toast(o && isSet(o.price) ? `${x.name}: ${st.fmtMoney(p.costMat)} sin IVA por unidad, puesto como coste. El envío va aparte.` : `${x.name} puesto como proveedor`, { ms: 7000, action: 'Deshacer', onAction: () => { st.updateVariant(vid, undo); refresh(); } });
+    const undo = { costMat: old.costMat, ...(byOpts ? { price: old.price, combos: old.combos || {}, opts: old.opts, byCombo: !!old.byCombo } : {}), material: old.material, finish: old.finish, fields: Object.fromEntries(Object.keys(p.fields).map((id) => [id, old.fields?.[id] ?? ''])) };
+    toast(byOpts && o && isSet(o.price) ? (hit.length ? `${x.name}: ${st.fmtMoney(shown)} sin IVA, puesto como coste en ${hit.length > 3 ? plural(hit.length, 'variante', 'variantes') : hit.map((c) => c.label).join(', ')}.` : `${x.name} puesto como proveedor. Ese precio es para ${o.size}, que no está entre las variantes: el coste no ha cambiado.`) : o && isSet(o.price) ? `${x.name}: ${st.fmtMoney(p.costMat)} sin IVA por unidad, puesto como coste. El envío va aparte.` : `${x.name} puesto como proveedor`, { ms: 7000, action: 'Deshacer', onAction: () => { st.updateVariant(vid, undo); refresh(); } });
   };
   const s = openSheet(`Proveedores: ${k.name.toLowerCase()}`, () => {
     const list = st.suppliersFor(k);
@@ -130,7 +145,7 @@ function pickSource(vid, refresh) {
     h('p', { class: 'muted', style: 'margin-top:0' }, 'Se copia lo que es común: no el nombre de la versión, las existencias, las muestras ni la publicación.'),
     h('div', { class: 'list' }, st.likes(k.type.id, v.support, vid).slice(0, 25).map((x) => h('button', { class: 'row', onclick: () => use(x.id) },
       h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, `${x.code} · ${st.workTitle(st.getWork(x.workId))}`), h('div', { class: 'row-sub' }, [x.label, ...st.fieldsOf(x).filter((d) => isSet(st.valueOf(x, d.id))).slice(0, 3).map((d) => show(st.valueOf(x, d.id)))].filter(Boolean).join(' · '))),
-      h('div', { class: 'row-qty' }, st.fmtMoney(x.price))))),
+      h('div', { class: 'row-qty' }, st.rangeText(x))))),
     h('div', { class: 'btn-row', style: 'margin-top:12px' }, h('button', { class: 'btn small', onclick: () => use('base') }, 'Valores de partida'), h('button', { class: 'btn small', onclick: () => use('empty') }, 'Dejarlo vacío')),
   ]);
 }
@@ -216,10 +231,12 @@ export function openProduct(vid, onClose) {
         h('button', { class: 'linkbtn', onclick: () => openKind(type.id, v.support, () => s.refresh()) }, 'Elegir qué casillas salen aquí')),
       section('p_var', 'Variantes', variantsSummary(v), variantsBlock(vid, refresh)),
       section('p_fotos', 'Fotos del producto', st.ownPhotos(vid).length ? String(st.ownPhotos(vid).length) : 'ninguna propia', photosBlock(vid, refresh)),
-      section('p_precio', 'Precio y margen', isSet(v.price) ? st.fmtMoney(v.price) : 'falta el precio',
+      section('p_precio', 'Precio y margen', st.hasOpts(v) && st.unpriced(v).length ? `falta en ${st.unpriced(v).length}` : st.rangeText(v) || 'falta el precio', st.hasOpts(v) ? [
+        priceTable(vid, refresh),
+        h('div', { class: 'grid2' }, field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }, true) }), 'Propuesto según autor y producto'), field('Mano de obra', number('hours', 'h'), 'La misma en todas'))] : [
         h('div', { class: 'grid2' }, field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', number('price', '€')), field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }) }), 'Propuesto según autor y producto')),
         h('div', { class: 'grid2' }, field(k.quality ? 'Coste por unidad' : 'Coste de material', number('costMat', '€'), v.onDemand ? 'Lo que cobra el proveedor, sin IVA ni envío' : 'Sin IVA'), field('Mano de obra', number('hours', 'h'))),
-        marginEl, channels),
+        marginEl], channels),
       section('p_muestras', 'Muestras', samples.length ? [String(samples.length), last && !last.received && !last.decision ? 'esperando' : ''].filter(Boolean).join(' · ') : k.sample ? 'ninguna todavía' : 'opcional',
         samples.map((x) => sampleRow(x, () => openSample(x.id, refresh))),
         h('button', { class: 'btn block', style: 'margin:8px 0 4px', onclick: () => newSample(vid, refresh) }, icon('plus'), 'Pedir una muestra')),
@@ -276,7 +293,7 @@ export function bulkProducts({ src = null, typeId = '', code: code0 = '', ids = 
       h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, `${w.code || ''} · ${st.workTitle(w)}`), h('div', { class: 'row-sub' }, [st.variantsOf(w.id).map((v) => v.supportName).join(', ') || 'sin productos', ph && !has.has(w.id) ? `sin «${phaseName(ph)}»` : ''].filter(Boolean).join(' · '))))));
     q.addEventListener('input', () => { query = q.value; fill(); });
     fill();
-    const facts = [isSet(data.price) ? st.fmtMoney(data.price) : 'sin precio', ...k.fields.filter((d) => isSet(d.core ? data[d.id] : data.fields?.[d.id])).slice(0, 4).map((d) => show(d.core ? data[d.id] : data.fields[d.id]))];
+    const facts = [base ? st.rangeText(base) || 'sin precio' : isSet(data.price) ? st.fmtMoney(data.price) : 'sin precio', ...k.fields.filter((d) => isSet(d.core ? data[d.id] : data.fields?.[d.id])).slice(0, 4).map((d) => show(d.core ? data[d.id] : data.fields[d.id]))];
     return [
       from ? null : [field('Tipo de obra', chips(st.types().filter((t) => st.works().some((w) => w.type === t.id)).map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), type.id, (x) => { phase = null; type = st.getType(x); code = kindsOf(type)[0]?.code || ''; on.clear(); s.refresh(); }, { allowNone: false })),
         field('Producto', chips(kindsOf(type).map((x) => [x.code, x.name]), code, (x) => { code = x; phase = null; on.clear(); s.refresh(); }, { allowNone: false }))],

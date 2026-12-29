@@ -96,7 +96,9 @@ export function checkShop(v) {
   if (!w) return { need: ['la obra'], tip };
   const x = shopOf(v), f = v.fields || {};
   if (!w.name && !x.title) need.push('un nombre');
-  if (isNil(v.price) || !(+v.price > 0)) need.push('el precio');
+  const none = st.hasOpts(v) ? st.unpriced(v) : [];
+  if (none.length) need.push(none.length > 3 ? `el precio de ${none.length} variantes` : `el precio de ${none.map((c) => c.label).join(', ')}`);
+  else if (!st.hasOpts(v) && !(+v.price > 0)) need.push('el precio');
   if (!sectionOf(x.sec)) need.push('la sección de la web');
   if (v.onDemand && !x.handle) need.push(`crearlo antes en ${v.fields?.proveedor || 'el proveedor (Printful)'} y enlazarlo`);
   if (!shopPhotos(v).length) tip.push('No tiene fotos para la ficha.');

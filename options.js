@@ -1,7 +1,9 @@
 // Variantes de un producto: en qué cambia (color, talla, tamaño…), qué combinaciones hay, cuánto cuesta cada una,
 // cuántas quedan y qué fotos tiene. Las pantallas están en variants.js.
-//   v.opts   = [{ id: eje del menú «axes», values: [{ id, name, plus (€ de más en el precio), cost (€ de más en el coste) }] }]
-//   v.combos = { clave: { off, price } } · la clave son los id de sus valores, ordenados y unidos con «+»
+//   v.opts   = [{ id: eje del menú «axes», values: [{ id, name }] }]
+//   v.combos = { clave: { off, price, costMat } } · la clave son los id de sus valores, ordenados y unidos con «+»
+//   v.byCombo  el precio y el coste están en cada combinación; v.price y v.costMat son entonces los de la más barata,
+//              y se ponen solos. Sin byCombo (0.18.0): precio general más lo que suma cada valor (plus y cost).
 //   foto     = archivo con variantId (de qué producto es) y val (de qué valor; vacío, de todos)
 // Las unidades de cada una salen del mismo historial que las del producto: movimientos y ventas llevan «combo».
 import * as st from './store.js';
@@ -37,11 +39,11 @@ export function combosOf(v, { all = false } = {}) {
   let rows = [[]];
   for (const a of axes) rows = rows.flatMap((r) => a.values.map((x) => [...r, { a, x }]));
   return rows.map((r) => {
-    const vals = r.map(({ a, x }) => vid(a, x)), key = [...vals].sort().join('+'), c = v.combos?.[key] || {}, own = has(c.price);
+    const vals = r.map(({ a, x }) => vid(a, x)), key = [...vals].sort().join('+'), c = v.combos?.[key] || {}, own = v.byCombo || has(c.price);
     const plus = st.sumBy(r, ({ x }) => num(x.plus)), more = st.sumBy(r, ({ x }) => num(x.cost));
     return {
       key, vals, names: r.map(({ x }) => x.name), label: r.map(({ x }) => x.name).join(' · '), off: !!c.off, own,
-      price: own ? +c.price : has(v.price) ? st.round(+v.price + plus) : null, costMat: has(v.costMat) || more ? st.round(num(v.costMat) + more) : null,
+      price: own ? (has(c.price) ? +c.price : null) : has(v.price) ? st.round(+v.price + plus) : null, costMat: v.byCombo ? (has(c.costMat) ? +c.costMat : null) : has(v.costMat) || more ? st.round(num(v.costMat) + more) : null,
       code: [v.code, ...r.map(({ x }) => x.id.toUpperCase())].join('-'),
     };
   }).filter((c) => all || !c.off);
@@ -49,7 +51,21 @@ export function combosOf(v, { all = false } = {}) {
 export const comboOf = (v, key) => (key ? combosOf(v, { all: true }).find((c) => c.key === key) || null : null);
 export const comboLabel = (v, key) => (key ? comboOf(v, key)?.label || 'una variante que ya no está' : '');
 // El producto con el precio y el coste de una de sus variantes, para calcular márgenes y ventas.
-export function asCombo(v, key) { const c = comboOf(v, key); return c ? { ...v, price: c.price, costMat: c.costMat } : v; }
+export function asCombo(v, key) { const c = comboOf(v, key); return c ? { ...v, price: c.price, costMat: c.costMat, opts: [] } : v; }
+// Uno por cada combinación que se hace; sin variantes, el propio producto.
+export const eachCombo = (v) => { const l = combosOf(v); return l.length ? l.map((c) => ({ c, v: { ...v, price: c.price, costMat: c.costMat, opts: [] } })) : [{ c: null, v }]; };
+// Las que todavía no tienen precio.
+export const unpriced = (v) => combosOf(v).filter((c) => !(c.price > 0));
+export const priced = (v) => (hasOpts(v) ? combosOf(v).length > 0 && !unpriced(v).length : +v.price > 0);
+export function rangeText(v) { const r = priceRange(v); return r ? [...new Set(r)].map((x) => st.fmtMoney(x)).join(' a ') : ''; }
+// Valor medio de una unidad, según las que hay de cada variante (para lo que valen las existencias).
+export function unitValue(v, f) {
+  const l = eachCombo(v);
+  if (!l[0].c) return f(v);
+  const q = l.map((x) => comboQty(v.id, x.c.key)), n = st.sumBy(q, (x) => x), vals = l.map((x) => f(x.v));
+  const use = vals.map((x, i) => [x, n ? q[i] : 1]).filter(([x, w]) => w && x !== null);
+  return use.length ? st.sumBy(use, ([x, w]) => x * w) / st.sumBy(use, ([, w]) => w) : null;
+}
 export function priceRange(v) {
   const l = combosOf(v).map((c) => c.price).filter(has);
   return l.length ? [Math.min(...l), Math.max(...l)] : has(v.price) ? [+v.price, +v.price] : null;
@@ -76,7 +92,28 @@ export function setComboQty(id, key, target) {
 }
 
 // ── Cambios ────────────────────────────────────────────────
-export const setOpts = (id, opts) => st.updateVariant(id, { opts });
+// Pasa a cada combinación el precio y el coste que le salen ahora.
+function settled(v) {
+  const out = st.clone(v.combos || {});
+  if (!v.byCombo) for (const c of combosOf(v, { all: true })) out[c.key] = { ...(out[c.key] || {}), price: c.price, costMat: c.costMat };
+  return out;
+}
+const bare = (opts) => (opts || []).map((a) => ({ ...a, values: a.values.map(({ plus, cost, ...x }) => x) }));
+// Cambia las opciones. Una combinación nueva empieza con el precio y el coste de las que más se le parecen, si todas
+// tienen el mismo (un color más cuesta como los otros de su talla); si no, se queda sin precio y la app lo pide.
+export function setOpts(id, opts) {
+  const v = st.getVariant(id), had = hasOpts(v), combos = had ? settled(v) : {}, next = { ...v, opts: bare(opts), combos, byCombo: true };
+  const before = had ? combosOf({ ...v, opts: bare(v.opts), combos: settled(v), byCombo: true }, { all: true }) : [];
+  for (const c of combosOf(next, { all: true })) {
+    if (combos[c.key]) continue;
+    if (!had) { combos[c.key] = { price: v.price ?? null, costMat: v.costMat ?? null }; continue; }
+    const near = before.map((b) => [b.vals.filter((x) => c.vals.includes(x)).length, b]), top = Math.max(...near.map((x) => x[0]));
+    const all = near.filter((x) => x[0] === top).map((x) => x[1]), on = all.filter((b) => !b.off), like = on.length ? on : all;
+    const same = (k) => (like.every((b) => b[k] === like[0][k]) ? like[0][k] : null);
+    combos[c.key] = { price: same('price'), costMat: same('costMat'), ...(on.length ? {} : { off: true }) };
+  }
+  st.updateVariant(id, { opts: next.opts, combos, byCombo: true });
+}
 export function toggleValue(id, axisId, name, on) {
   const v = st.getVariant(id), opts = st.clone(v.opts || []);
   let a = opts.find((x) => x.id === axisId);
@@ -92,9 +129,17 @@ export function toggleValue(id, axisId, name, on) {
 export function editValue(id, axisId, valId, patch) {
   setOpts(id, (st.getVariant(id).opts || []).map((a) => (a.id !== axisId ? a : { ...a, values: a.values.map((x) => (x.id === valId ? { ...x, ...patch } : x)) })));
 }
-export function editCombo(id, key, patch) {
-  const v = st.getVariant(id);
-  st.updateVariant(id, { combos: { ...(v.combos || {}), [key]: { ...(v.combos?.[key] || {}), ...patch } } });
+// Pone precio, coste o si se hace en una combinación o en varias.
+export function editCombo(id, keys, patch) {
+  const v = st.getVariant(id), combos = settled(v);
+  for (const k of [].concat(keys)) combos[k] = { ...(combos[k] || {}), ...patch };
+  st.updateVariant(id, { combos, byCombo: true, ...(v.byCombo ? {} : { opts: bare(v.opts) }) });
+}
+// Lo que se guarda en el producto para lo que solo mira un precio: el de la más barata.
+export function mirror(v) {
+  if (!v.byCombo || !hasOpts(v)) return;
+  const l = combosOf(v).filter((c) => c.price !== null).sort((a, b) => a.price - b.price)[0];
+  v.price = l?.price ?? null; v.costMat = l?.costMat ?? null;
 }
 // Lo que ya estaba escrito en «Colores» y «Tallas» como texto: «Blanco, negro» · «S a XL».
 export function fromFields(v) {

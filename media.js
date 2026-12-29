@@ -1,8 +1,11 @@
 // Fotos: se reducen antes de guardarlas, se convierten a JPG (también las HEIC del iPhone) y se les hace miniatura.
 import * as st from './store.js';
+import { readTiff } from './tiff.js';
 
 const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
 const isHeic = (file) => /hei[cf]/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '');
+
+export const isTiff = (file) => /^image\/tiff?$/i.test(file.type || '') || /\.tiff?$/i.test(file.name || '');
 
 export const decodeImage = (blob) => decode(blob);
 async function decode(blob) {
@@ -31,7 +34,24 @@ function loadHeic() {
   return heicLib;
 }
 
-async function toBitmap(file) {
+// Los navegadores no abren TIFF: se lee con el lector propio, al doble de lo que se va a guardar para que al reducirla quede fina.
+// El lienzo lleva la anchura del original (fullW) para saber si la foto se ha reducido.
+async function tiffCanvas(file, max) {
+  let t;
+  try { t = await readTiff(file, { maxSide: max * 2 }); } catch (e) {
+    // Una JPG o PNG con el nombre cambiado a .tiff se abre como lo que es.
+    try { return await decode(file); } catch { throw Object.assign(e, { why: /BigTIFF/.test(e.message) ? 'está en formato BigTIFF' : 'el archivo parece dañado o no es un TIFF' }); }
+  }
+  if (!t.image) throw Object.assign(new Error('TIFF sin imagen'), { why: t.reason || 'le faltan datos' });
+  const c = document.createElement('canvas');
+  c.width = t.image.width; c.height = t.image.height;
+  c.getContext('2d').putImageData(t.image, 0, 0);
+  c.fullW = t.w;
+  return c;
+}
+
+async function toBitmap(file, max) {
+  if (isTiff(file)) return tiffCanvas(file, max);
   try {
     return await decode(file);
   } catch (e) {
@@ -51,15 +71,17 @@ function draw(src, max, quality, type = 'image/jpeg') {
   c.height = Math.max(1, Math.round(hgt * k));
   const ctx = c.getContext('2d');
   if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, 0, 0, c.width, c.height);
   return new Promise((r) => c.toBlob((b) => r({ blob: b, w: c.width, h: c.height }), type, quality));
 }
 
 // Foto para la ficha: reducida (lado largo y calidad de Ajustes) + miniatura.
 export async function preparePhoto(file) {
-  const bmp = await toBitmap(file);
-  const sw = bmp.width || bmp.naturalWidth;
-  const full = await draw(bmp, +st.S.settings.photoMax || 1600, +st.S.settings.photoQ || 0.8);
+  const max = +st.S.settings.photoMax || 1600;
+  const bmp = await toBitmap(file, max);
+  const sw = bmp.fullW || bmp.width || bmp.naturalWidth;
+  const full = await draw(bmp, max, +st.S.settings.photoQ || 0.8);
   const thumb = await draw(bmp, 520, 0.72);
   bmp.close?.();
   return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h, reduced: sw > full.w };

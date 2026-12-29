@@ -8,7 +8,6 @@ import { h, icon, field, inp, numInput, num, toggle, select, chips, toast, openS
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const DOTS = { blanco: '#fff', blanca: '#fff', negro: '#1c1c1c', negra: '#1c1c1c', crudo: '#efe6d2', natural: '#e9dcc0', beis: '#d9c7a3', arena: '#d8c8a8', gris: '#9a9a9a', 'gris claro': '#c9c9c9', 'gris oscuro': '#555', azul: '#2f6db5', 'azul marino': '#1f2d4d', 'azul claro': '#a9cbe8', celeste: '#a9cbe8', rojo: '#c0322b', roja: '#c0322b', granate: '#6d1f2c', verde: '#3f7d4a', 'verde botella': '#1f4a36', 'verde oliva': '#6b6b3a', amarillo: '#eec643', mostaza: '#c99a2e', naranja: '#e0782f', teja: '#a4573a', rosa: '#eeb4c0', lila: '#b9a2d6', morado: '#6a4391', marron: '#6b4a33' };
 const dot = (a, name) => { const c = a === 'color' && DOTS[st.norm(name)]; return c ? h('i', { class: 'cdot', style: `background:${c}` }) : null; };
-const euros = (n) => (n > 0 ? '+' : '') + st.fmtMoney(n);
 
 // Elegir una variante antes de apuntar una venta.
 export function pickCombo(v, then, title = '¿Cuál?') {
@@ -25,20 +24,19 @@ export function variantsSummary(v) {
 export function variantsBlock(vid, refresh) {
   const v = st.getVariant(vid), k = st.kindFor(v), sug = st.kindAxes(k), opts = v.opts || [], n = st.combosOf(v).length;
   const addAxis = (id) => { st.setOpts(vid, [...opts, { id, values: [] }]); refresh(); };
-  const undoable = (msg) => { const was = { opts: st.clone(v.opts || []), combos: st.clone(v.combos || {}) }; return () => toast(msg, { action: 'Deshacer', onAction: () => { st.updateVariant(vid, was); refresh(); } }); };
+  const undoable = (msg) => { const was = { opts: st.clone(v.opts || []), combos: st.clone(v.combos || {}), byCombo: !!v.byCombo, price: v.price ?? null, costMat: v.costMat ?? null }; return () => toast(msg, { action: 'Deshacer', onAction: () => { st.updateVariant(vid, was); refresh(); } }); };
   const axis = (a) => {
     const used = st.ofKind(k.type?.id, v.support).flatMap((x) => (x.opts || []).filter((y) => y.id === a.id).flatMap((y) => y.values.map((z) => z.name)));
     const names = [];
     for (const x of [...(sug.find((y) => y.id === a.id)?.values || []), ...a.values.map((y) => y.name), ...used]) if (!names.some((y) => st.norm(y) === st.norm(x))) names.push(x);
     const on = (x) => a.values.some((y) => st.norm(y.name) === st.norm(x));
-    const extra = (x) => { const y = a.values.find((z) => st.norm(z.name) === st.norm(x)); return y?.plus ? h('small', {}, euros(+y.plus)) : null; };
     const fresh = inp({ placeholder: 'Otro…', 'aria-label': `Añadir ${st.axisName(a.id).toLowerCase()}`, class: 'inp optnew', enterkeyhint: 'done' });
     const add = () => { const l = fresh.value.split(',').map((x) => x.trim()).filter(Boolean); if (!l.length) return; fresh.value = ''; l.forEach((x) => st.toggleValue(vid, a.id, x, true)); refresh(); };
     fresh.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
     fresh.addEventListener('change', add);
     return h('div', { class: 'field' }, h('div', { class: 'axhead' }, h('span', { class: 'lbl' }, st.axisName(a.id)),
       h('button', { class: 'linkbtn', onclick: () => { const u = undoable(`Quitado: ${st.axisName(a.id).toLowerCase()}`); st.setOpts(vid, opts.filter((x) => x.id !== a.id)); refresh(); u(); } }, 'Quitar')),
-      h('div', { class: 'chipset' }, names.map((x) => h('button', { class: 'chip' + (on(x) ? ' on' : ''), 'aria-pressed': String(on(x)), onclick: () => { const was = on(x), u = undoable(`«${x}» quitado`), keep = was && st.ownPhotos(vid).length + st.movesOf(vid).length; st.toggleValue(vid, a.id, x, !was); refresh(); if (keep) u(); } }, dot(a.id, x), x, extra(x))), fresh));
+      h('div', { class: 'chipset' }, names.map((x) => h('button', { class: 'chip' + (on(x) ? ' on' : ''), 'aria-pressed': String(on(x)), onclick: () => { const was = on(x), u = undoable(`«${x}» quitado`), keep = was && st.ownPhotos(vid).length + st.movesOf(vid).length; st.toggleValue(vid, a.id, x, !was); refresh(); if (keep) u(); } }, dot(a.id, x), x)), fresh));
   };
   const free = sug.filter((x) => !opts.some((a) => a.id === x.id) && AXES.some((y) => y[0] === x.id && !y.off));
   const old = st.fromFields(v);
@@ -49,32 +47,47 @@ export function variantsBlock(vid, refresh) {
     opts.length < st.MAX_AXES ? h('div', { class: 'chipset' }, free.map((x) => h('button', { class: 'chip', onclick: () => addAxis(x.id) }, icon('plus'), st.axisName(x.id))),
       h('button', { class: 'chip', onclick: () => { const s = openSheet('¿En qué más cambia?', () => [h('div', { class: 'chipset' }, AXES.filter((y) => !y.off && !(st.getVariant(vid).opts || []).some((a) => a.id === y[0])).map(([id, l]) => h('button', { class: 'chip', onclick: () => { s.close(); addAxis(id); } }, l))),
         h('button', { class: 'linkbtn', style: 'margin-top:12px', onclick: () => openMenu('axes') }, 'Añadir una nueva a la lista')], { live: true, sig: () => JSON.stringify(AXES) }); } }, icon('plus'), 'Otra')) : h('p', { class: 'hint' }, 'Como mucho, tres: es lo que admiten las tiendas.'),
-    n ? h('button', { class: 'btn block', style: 'margin:12px 0 4px;height:auto;min-height:46px', onclick: () => combosSheet(vid, refresh) }, `Precios y combinaciones (${n})`) : null,
+    n ? [h('p', { class: 'hint' }, `${plural(n, 'variante', 'variantes')}. El precio y el coste de cada una, en «Precio y margen».`), h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => renameValues(vid, refresh) }, 'Cambiar nombres')] : null,
   ];
 }
 
-// Precio de cada valor («XXL, 3 € más»), combinaciones que no existen, precio propio y unidades.
-export function combosSheet(vid, onChange) {
-  const s = openSheet('Precios y combinaciones', () => {
-    const v = st.getVariant(vid);
-    if (!v) return null;
-    const all = st.combosOf(v, { all: true }), rows = st.axesOf(v), stock = !v.onDemand;
-    const euro = (value, set, label, ph = '0') => { const i = numInput(value, { placeholder: ph, 'aria-label': label }); i.addEventListener('change', () => { const x = num(i.value); set(x === null || isNaN(x) ? null : x); s.refresh(); }); return h('div', { class: 'inline' }, i, h('span', { class: 'unit' }, '€')); };
-    return [
-      h('p', { class: 'muted', style: 'margin-top:0' }, `El precio del producto es ${st.fmtMoney(v.price) || 'todavía ninguno'}. Aquí se pone lo que suma cada opción.`),
-      rows.map((a) => h('details', { class: 'sec', open: rows.length === 1 || a.id !== 'color' || a.values.some((x) => x.plus || x.cost) }, h('summary', {}, icon('chevron'), st.axisName(a.id)), h('div', { class: 'sec-body' },
-        h('div', { class: 'optrow head' }, h('span'), h('span', {}, 'Suma al precio'), h('span', {}, 'Suma al coste')),
-        a.values.map((x) => { const name = inp({ value: x.name, 'aria-label': 'Nombre' }); name.addEventListener('change', () => { const t = name.value.trim(); if (t) st.editValue(vid, a.id, x.id, { name: t }); s.refresh(); });
-          return h('div', { class: 'optrow' }, name, euro(x.plus, (n) => st.editValue(vid, a.id, x.id, { plus: n }), `Precio de más de ${x.name}`), euro(x.cost, (n) => st.editValue(vid, a.id, x.id, { cost: n }), `Coste de más de ${x.name}`)); })))),
-      h('h3', {}, `Combinaciones (${all.filter((c) => !c.off).length})`),
-      h('p', { class: 'hint', style: 'margin-top:0' }, 'Quita la marca a las que no hacéis. En el precio, vacío es el calculado.'),
-      all.map((c) => { const m = c.off ? null : st.worstMargin({ ...v, price: c.price, costMat: c.costMat }), q = stock && !c.off ? numInput(st.comboQty(vid, c.key), { 'aria-label': `Unidades de ${c.label}` }) : null;
-        q?.addEventListener('change', () => { const x = num(q.value); if (x >= 0) st.setComboQty(vid, c.key, x); s.refresh(); });
-        return h('div', { class: 'crow' + (c.off ? ' off' : '') }, h('label', { class: 'cname' }, h('input', { type: 'checkbox', checked: !c.off, onchange: (e) => { st.editCombo(vid, c.key, { off: !e.target.checked }); s.refresh(); } }), h('span', {}, c.label, m ? h('small', {}, `margen ${m.pct} %`) : null)),
-          c.off ? h('span', { class: 'muted' }, 'no se hace') : [euro(c.own ? c.price : '', (n) => st.editCombo(vid, c.key, { price: n }), `Precio de ${c.label}`, c.price === null ? '' : String(c.price).replace('.', ',')), q ? h('div', { class: 'inline' }, q, h('span', { class: 'unit' }, 'ud.')) : null]); }),
-      stock && st.looseQty(v) ? h('p', { class: 'hint' }, `Hay ${plural(st.looseQty(v), 'unidad', 'unidades')} sin decir de qué variante.`) : null,
-    ];
-  }, { onClose: () => onChange?.() });
+// Precio, coste y margen de cada combinación. Arriba, lo mismo para todas o para las de un tamaño, un papel…
+let bulkVal = '';
+export function priceTable(vid, refresh) {
+  const v = st.getVariant(vid), all = st.combosOf(v, { all: true }), axes = st.axesOf(v), none = st.unpriced(v);
+  const read = (i) => { const x = num(i.value); return x === null || isNaN(x) ? null : st.round(x); };
+  const show = (x) => (x === null ? '' : String(x).replace('.', ','));
+  const opts = [['', 'Todas'], ...(none.length && none.length < all.length ? [['-', 'Las que no tienen precio']] : []), ...(axes.length > 1 ? valueOptions(v).slice(1) : [])];
+  if (!opts.some((x) => x[0] === bulkVal)) bulkVal = '';
+  const bp = numInput('', { 'aria-label': 'Precio para varias', enterkeyhint: 'done' }), bc = numInput('', { 'aria-label': 'Coste para varias', enterkeyhint: 'done' });
+  const put = () => {
+    const p = read(bp), c = read(bc);
+    if (p === null && c === null) return toast('Escribe el precio, el coste o los dos');
+    const l = all.filter((x) => !x.off && (bulkVal === '' || (bulkVal === '-' ? !(x.price > 0) : x.vals.includes(bulkVal)))), was = { combos: st.clone(v.combos || {}), opts: st.clone(v.opts), byCombo: !!v.byCombo, price: v.price, costMat: v.costMat };
+    st.editCombo(vid, l.map((x) => x.key), { ...(p === null ? {} : { price: p }), ...(c === null ? {} : { costMat: c }) });
+    refresh();
+    toast(`Puesto en ${plural(l.length, 'variante', 'variantes')}`, { ms: 7000, action: 'Deshacer', onAction: () => { st.updateVariant(vid, was); refresh(); } });
+  };
+  for (const i of [bp, bc]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); put(); } });
+  // Al escribir solo cambia el margen de su fila: la tabla no salta.
+  const row = (c) => {
+    const m = h('small'), paint = () => { const x = st.comboOf(st.getVariant(vid), c.key), w = x && !x.off && st.worstMargin(st.asCombo(st.getVariant(vid), c.key)); m.className = w ? w.level : ''; m.textContent = x?.off ? 'no se hace' : w ? `margen ${st.fmtMoney(w.margin)} (${w.pct} %)` : 'falta el precio'; };
+    const cell = (key, label) => { const i = numInput(show(c[key]), { 'aria-label': `${label} de ${c.label}` }); i.addEventListener('change', () => { st.editCombo(vid, c.key, { [key]: read(i) }); paint(); }); return h('div', { class: 'inline', 'data-l': label }, i, h('span', { class: 'unit' }, '€')); };
+    paint();
+    return h('div', { class: 'crow' + (c.off ? ' off' : '') }, h('label', { class: 'cname' }, h('input', { type: 'checkbox', checked: !c.off, 'aria-label': `Se hace ${c.label}`, onchange: (e) => { st.editCombo(vid, c.key, { off: !e.target.checked }); refresh(); } }), h('span', {}, c.label, m)),
+      c.off ? null : [cell('price', 'Precio'), cell('costMat', 'Coste')]);
+  };
+  const box = h('div', { class: 'ctable' });
+  return [
+    all.length > 1 ? h('div', { class: 'bulk' }, field('Poner lo mismo a', select(opts, bulkVal, { 'aria-label': 'A cuáles', onchange: (e) => { bulkVal = e.target.value; } })),
+      h('div', { class: 'bulkin' }, field('Precio', h('div', { class: 'inline' }, bp, h('span', { class: 'unit' }, '€'))), field('Coste', h('div', { class: 'inline' }, bc, h('span', { class: 'unit' }, '€'))), h('button', { class: 'btn', onclick: put }, 'Poner'))) : null,
+    h('div', { class: 'crow chead' }, h('span', { class: 'cname' }, 'Variante'), h('span', {}, st.S.settings.priceWithVat ? 'Precio con IVA' : 'Precio sin IVA'), h('span', {}, 'Coste sin IVA')),
+    (setKids(box, all.map(row)), box),
+    h('p', { class: 'hint' }, 'Quita la marca a las que no hacéis.', st.S.settings.channels?.length && (v.channels || []).length > 1 ? ' El margen es el del canal que menos deja.' : ''),
+  ];
+}
+export function renameValues(vid, refresh) {
+  const s = openSheet('Cambiar nombres', () => st.axesOf(st.getVariant(vid)).map((a) => [h('h3', {}, st.axisName(a.id)), a.values.map((x) => { const i = inp({ value: x.name, 'aria-label': 'Nombre', style: 'margin-bottom:8px' }); i.addEventListener('change', () => { const t = i.value.trim(); if (t) st.editValue(vid, a.id, x.id, { name: t }); else i.value = x.name; }); return i; })]), { onClose: refresh });
 }
 // Unidades por variante, en Existencias.
 export function comboStock(vid, refresh) {

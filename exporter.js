@@ -39,7 +39,7 @@ function variantsCsv() {
   for (const w of st.works()) {
     for (const v of st.variantsOf(w.id)) {
       const fields = st.fieldsOf(v).filter((f) => !f.core && st.isSet(v.fields?.[f.id])).map((f) => `${f.label}: ${[].concat(v.fields[f.id]).join(', ')}`).join(' | ');
-      lines.push([q(v.code), q(st.workTitle(w)), q(v.supportName), q(v.label), q(st.menuName('variantStates', v.state)), q(v.onDemand ? 'bajo demanda' : v.qty ?? ''), nES(v.price), nES(v.vat), nES(v.costMat), nES(v.hours), q(METHODS[v.method]?.name), q(st.menuName('scal', st.scalOf(v))), q(v.material), q(v.finish), q(v.location), q((v.channels || []).join(', ')), q(v.url), q(fields)].join(';'));
+      for (const { c, v: x } of st.eachCombo(v)) lines.push([q(c?.code || v.code), q(st.workTitle(w)), q(v.supportName), q([v.label, c?.label].filter(Boolean).join(' · ')), q(st.menuName('variantStates', v.state)), q(v.onDemand ? 'bajo demanda' : c ? st.comboQty(v.id, c.key) : v.qty ?? ''), nES(x.price), nES(v.vat), nES(x.costMat), nES(v.hours), q(METHODS[v.method]?.name), q(st.menuName('scal', st.scalOf(v))), q(v.material), q(v.finish), q(v.location), q((v.channels || []).join(', ')), q(v.url), q(fields)].join(';'));
     }
   }
   return '﻿' + lines.join('\r\n');
@@ -197,7 +197,7 @@ export async function catalogHtml({ scope = 'all', typeId = '', prices = true, c
     const vs = st.variantsOf(w.id);
     const vrows = vs.map((v) => {
       const m = costs ? st.worstMargin(v) : null;
-      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.fmtMoney(v.price))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
+      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.rangeText(v))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
     }).join('');
     const vhead = `<tr><th>Código</th><th>Producto</th><th>Estado</th><th>Cantidad</th>${prices ? `<th>Precio${s.priceWithVat ? ' (con IVA)' : ' (sin IVA)'}</th>` : ''}${costs ? '<th>Costes</th><th>Margen</th>' : ''}</tr>`;
     const imgTag = img ? `<img src="${img}" alt="" width="${forDocs ? 180 : 220}" style="max-width:${forDocs ? 180 : 220}px;height:auto">` : '';
