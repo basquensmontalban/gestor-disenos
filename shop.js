@@ -30,6 +30,7 @@ export const sectionName = (id) => { const s = sectionOf(id); return s ? (s.grou
 // Propone la sección cuando no hay duda; si la hay, se deja vacía para que la elijáis.
 export function proposedSection(w, v) {
   if (w?.type === 'ilustracion') return { CAM: 'ilustracion-ropa', SUD: 'ilustracion-ropa', BOL: 'ilustracion-complementos', LAM: 'ilustracion-papel' }[v.support] || '';
+  if (w?.type === 'forja' || (w?.type === 'vidriera' && !['LAM', 'PDF'].includes(v.support))) return 'otras';
   return '';
 }
 
@@ -90,6 +91,7 @@ export function checkShop(v) {
   if (!sectionOf(x.sec)) need.push('la sección de la web');
   if (v.onDemand && !x.handle) need.push('crearlo antes en el proveedor (Printful) y enlazarlo');
   if (!shopPhotos(w).length) tip.push('No tiene fotos para la ficha.');
+  else if (st.getType(w.type)?.backlit && !shopPhotos(w).some((p) => p.tag === 'contraluz')) tip.push('Falta una foto a contraluz (se marca al tocar la foto).');
   if (!w.descEs) tip.push('Falta la descripción en castellano.');
   if (!w.descCa) tip.push('Falta la descripción en catalán.');
   if (!v.onDemand) {
@@ -218,14 +220,29 @@ const toNum = (x) => (isNil(x) || isNaN(+x) ? null : +x);
 export function readShopFile(text) {
   const { head, rows } = parseCsv(text);
   if (head.includes('Lineitem quantity')) {
-    const orders = {}, byKey = {};
+    const orders = {}, byKey = {}, head1 = {}, sums = {};
     const cancelled = new Set(rows.filter((r) => r['Cancelled at']).map((r) => r.Name));
     for (const r of rows) {
       const sku = (r['Lineitem sku'] || '').trim(), n = toNum(r['Lineitem quantity']);
+      if (r.Name && !isNil(r.Total) && !head1[r.Name]) head1[r.Name] = r;   // el total y la fecha solo vienen en la primera fila del pedido
       if (!r.Name || !n) continue;
       const key = sku || r['Lineitem name'];
       (byKey[key] = byKey[key] || { sku, name: r['Lineitem name'] || sku, orders: {} }).orders[r.Name] = (cancelled.has(r.Name) ? 0 : n) + (byKey[key].orders[r.Name] || 0);
+      const line = Math.max(0, (toNum(r['Lineitem price']) || 0) * n - (toNum(r['Lineitem discount']) || 0));
+      sums[r.Name] = (sums[r.Name] || 0) + line;
+      const part = byKey[key].parts = byKey[key].parts || {};
+      part[r.Name] = (part[r.Name] || 0) + line;
       orders[r.Name] = 1;
+    }
+    // Lo cobrado por cada producto: su parte del total del pedido (con envío y descuentos), menos lo devuelto.
+    for (const l of Object.values(byKey)) {
+      l.info = {};
+      for (const o of Object.keys(l.orders)) {
+        const f = head1[o], total = f ? toNum(f.Total) : null;
+        const share = sums[o] ? l.parts[o] / sums[o] : null;
+        const amount = total !== null && share !== null ? (total - (toNum(f['Refunded Amount']) || 0)) * share : sums[o] ? l.parts[o] : null;
+        l.info[o] = { amount: amount === null ? null : st.round(amount), date: String(f ? f['Paid at'] || f['Created at'] || '' : '').slice(0, 10) };
+      }
     }
     return { kind: 'orders', count: Object.keys(orders).length, lines: Object.values(byKey) };
   }
@@ -289,16 +306,30 @@ export function applyProducts(plan) {
 }
 export const soldOnline = (v) => Object.values(shopOf(v).orders || {}).reduce((a, n) => a + (+n || 0), 0);
 export function planOrders(lines) {
+  const used = new Set();
   return lines.map((l) => {
     const v = l.sku ? allVariants().find((x) => x.code === l.sku) : null;
     const old = v ? shopOf(v).orders || {} : {};
     const news = Object.entries(l.orders).filter(([k, n]) => (old[k] ?? 0) !== n);
-    return { l, vid: v?.id || '', units: news.reduce((a, [k, n]) => a + n - (old[k] ?? 0), 0) };
+    // Pedidos que ya se habían apuntado a mano con «Vendida una»: se quedan con el pedido, sin contarlos dos veces.
+    const twins = {};
+    if (v) for (const [k, n] of Object.entries(l.orders)) {
+      if (!n || st.S.sales[st.orderSaleId(k, v.id)]) continue;
+      const m = st.manualTwin(v.id, l.info?.[k]?.date, used);
+      if (m) { twins[k] = m.id; used.add(m.id); }
+    }
+    return { l, vid: v?.id || '', units: news.reduce((a, [k, n]) => a + n - (old[k] ?? 0), 0), twins };
   });
 }
-export function applyOrders(plan) {
+export function applyOrders(plan, { join = true } = {}) {
   let n = 0;
-  for (const { l, vid, units } of plan) { const v = st.getVariant(vid); if (!v) continue; st.updateShop(vid, { orders: { ...(shopOf(v).orders || {}), ...l.orders } }); n += units; }
+  for (const { l, vid, units, twins } of plan) {
+    const v = st.getVariant(vid);
+    if (!v) continue;
+    st.updateShop(vid, { orders: { ...(shopOf(v).orders || {}), ...l.orders } });
+    for (const [k, u] of Object.entries(l.orders)) st.syncOrderSale(vid, k, { units: u, ...(l.info?.[k] || {}) }, join ? twins?.[k] : null);
+    n += units;
+  }
   return n;
 }
 
@@ -311,7 +342,7 @@ export function shopBlock(vid, refresh) {
   const upd = (patch) => { st.updateShop(vid, patch); refresh(); };
   const kids = [toggle('Vender en la web', !!x.on, 'Pasa a la lista de productos de la tienda', (on) => {
     if (on && w.sell !== 'si') st.updateWork(w.id, { sell: 'si' });
-    const ch = 'Tienda propia';
+    const ch = st.shopChannel();
     if (on && (st.S.settings.channels || []).includes(ch) && !(v.channels || []).includes(ch)) st.updateVariant(vid, { channels: [...(v.channels || []), ch] });
     upd({ on, ...(on && !x.sec ? { sec: proposedSection(w, v) } : {}) });
   })];
@@ -321,9 +352,9 @@ export function shopBlock(vid, refresh) {
     title.addEventListener('change', () => upd({ title: title.value.trim() }));
     const ed = inp({ inputmode: 'numeric', value: x.edition || '', placeholder: 'De cuántas piezas' });
     ed.addEventListener('change', () => upd({ edition: +ed.value > 0 ? Math.round(+ed.value) : null }));
-    const groups = [...new Set(SHOP_SECTIONS.map((s) => s.group))];
+    const groups = [...new Set(SHOP_SECTIONS.filter((s) => !s.off || s.id === x.sec).map((s) => s.group))];
     const sec = h('select', { class: 'inp', onchange: (e) => upd({ sec: e.target.value }) }, h('option', { value: '', selected: !x.sec }, 'Elegir…'),
-      groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((s) => s.group === gr).map((s) => h('option', { value: s.id, selected: s.id === x.sec }, s.name)))));
+      groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((s) => s.group === gr && (!s.off || s.id === x.sec)).map((s) => h('option', { value: s.id, selected: s.id === x.sec }, s.name)))));
     kids.push(
       h('p', { class: 'row-sub', style: 'margin:8px 0' }, stateBadge(shopState(v)), ' ', [x.status ? `en la tienda: ${statusName(x.status).toLowerCase()}` : '', x.sentAt ? `enviado el ${fmtDateTime(x.sentAt)}` : '', soldOnline(v) ? plural(soldOnline(v), 'vendida', 'vendidas') : ''].filter(Boolean).join(' · ')),
       field('Sección de la web', sec), field('Nombre en la web', title, 'Vacío: se usa el que se ve en gris'),
@@ -414,12 +445,15 @@ async function readFiles(onDone) {
   if (r.kind === 'orders') {
     const plan = planOrders(r.lines), known = plan.filter((x) => x.vid), lost = plan.filter((x) => !x.vid);
     const total = known.reduce((a, x) => a + x.units, 0);
+    const twins = known.reduce((a, x) => a + Object.keys(x.twins).length, 0);
+    let join = true;
     const s = openSheet('Pedidos de la tienda', () => [
       h('p', {}, `${plural(r.count, 'pedido', 'pedidos')} en el archivo. ${plural(total, 'unidad nueva', 'unidades nuevas')} por apuntar.`),
       known.filter((x) => x.units).map((x) => h('div', { class: 'imp' }, h('b', {}, `${x.l.sku} · ${x.l.name}`), h('div', { class: 'row-sub' }, `${x.units > 0 ? '+' : ''}${x.units}`))),
       lost.length ? h('p', { class: 'note-box' }, 'Sin ficha en el gestor (no se apuntan): ' + lost.map((x) => x.l.name).join(', ')) : null,
-      h('p', { class: 'hint' }, 'Aquí solo se cuentan las ventas. Para poner al día las existencias, traed después la exportación de productos.'),
-      h('button', { class: 'btn block primary', disabled: !known.length, onclick: () => { applyOrders(plan); s.close(); toast('Ventas apuntadas'); onDone(); } }, 'Guardar'),
+      twins ? toggle(twins === 1 ? 'Una ya estaba apuntada a mano' : `${twins} ya estaban apuntadas a mano`, join, 'Son del mismo producto y de esos días: se juntan con su pedido para no contarlas dos veces', (on) => { join = on; }) : null,
+      h('p', { class: 'hint' }, 'Las ventas pasan también a Economía, con su fecha y lo cobrado. Aquí no cambian las existencias. Para poner al día las existencias, traed después la exportación de productos.'),
+      h('button', { class: 'btn block primary', disabled: !known.length, onclick: () => { applyOrders(plan, { join }); s.close(); toast('Ventas apuntadas'); onDone(); } }, 'Guardar'),
     ]);
     return;
   }

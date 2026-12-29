@@ -46,6 +46,9 @@ const ICONS = {
   flag: SVG('<path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/>'),
   grid: SVG('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
   table: SVG('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>'),
+  euro: SVG('<path d="M18.5 6.5A7 7 0 1 0 18.5 17.5"/><path d="M3.5 10.2h10M3.5 13.8h9"/>'),
+  truck: SVG('<path d="M1.5 5.5h13v11h-13z"/><path d="M14.5 9.5h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  phone: SVG('<path d="M21 16.5v3a2 2 0 0 1-2.2 2A18 18 0 0 1 2.5 5.2 2 2 0 0 1 4.5 3h3a1.5 1.5 0 0 1 1.5 1.3l.5 3-2 2a14 14 0 0 0 6.7 6.7l2-2 3 .5a1.5 1.5 0 0 1 1.3 1.5z"/>'),
   filter: SVG('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
   inbox: SVG('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>'),
   palette: SVG('<path d="M12 22a10 10 0 1 1 10-10c0 3-2.5 4-4.5 4H15a2 2 0 0 0-1.5 3.3c.6.7.2 2.7-1.5 2.7z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>'),
@@ -73,7 +76,7 @@ export function toggle(label, checked, sub, onchange) {
   return el;
 }
 export function select(options, value, props = {}) {
-  return h('select', { class: 'inp', ...props }, options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, t)));
+  return h('select', { class: 'inp', ...props }, options.filter((o) => !o.off || String(o[0]) === String(value ?? '')).map(([v, t]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, t)));
 }
 export const numInput = (value, props = {}) => inp({ type: 'text', inputmode: 'decimal', value: value ?? '', ...props });
 export const indent = (depth) => '   '.repeat(depth) + (depth ? '› ' : '');
@@ -129,6 +132,18 @@ export const pickFile = async (accept) => (await pickFiles(accept))[0] || null;
 export const sheets = [];
 // ¿Hay un botón del ratón o un dedo apretado? Entonces no se redibuja: se perdería el toque.
 let pressing = false;
+// Al pasar de un campo a otro, el cambio del primero llega antes de que el segundo tenga el cursor: si la hoja se
+// redibujara en ese momento, se perdería lo que se empieza a escribir. Se espera a que acabe.
+let changing = false;
+let justChanged = null;
+addEventListener('change', (e) => { changing = true; justChanged = e.target; setTimeout(() => { changing = false; }, 0); }, true);
+addEventListener('pointerdown', () => { justChanged = null; }, true);
+export const isChanging = () => changing;
+// ¿Se está escribiendo dentro de «box»? Un interruptor no cuenta, ni un desplegable en el que ya se ha elegido.
+export function typingIn(box) {
+  const a = document.activeElement;
+  return !!box && box.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== 'checkbox' && !(a.tagName === 'SELECT' && a === justChanged);
+}
 addEventListener('pointerdown', () => { pressing = true; }, true);
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { pressing = false; }, true);
 let ignorePop = 0;
@@ -139,7 +154,7 @@ export function openSheet(title, render, { live = false, side = false, onClose =
   let lastSig = null;
   let stale = false;     // ha llegado un cambio mientras se escribía: se enseña al terminar
   let anchorT;
-  const typing = () => body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  const typing = () => typingIn(body);
   const flushStale = () => {
     if (!stale || !sheets.includes(s) || typing()) return;
     if (pressing) { setTimeout(flushStale, 120); return; }
@@ -152,7 +167,7 @@ export function openSheet(title, render, { live = false, side = false, onClose =
       const k = sig ? sig() : null;
       if (sig && k === lastSig && !stale) return;
       lastSig = k;
-      if (typing() || pressing) { stale = true; if (pressing) setTimeout(flushStale, 120); return; }
+      if (typing() || pressing || changing) { stale = true; if (pressing || changing) setTimeout(flushStale, 120); return; }
       s.refresh();
     },
     seen() { lastSig = sig ? sig() : null; },
@@ -228,6 +243,7 @@ export function chips(options, value, onChange, { multi = false, allowNone = tru
   const draw = () => box.replaceChildren(...options.map((o) => {
     const [v, text, color] = Array.isArray(o) ? o : [o, o];
     const on = multi ? cur.includes(v) : cur === v;
+    if (o.off && !on) return null;   // opción oculta en Ajustes: solo se ve donde ya estaba puesta
     return h('button', {
       type: 'button', class: 'chip' + (on ? ' on' : ''), style: color && on ? `background:${color};border-color:${color};color:#fff` : color ? `border-color:${color}` : null,
       onclick: () => {
@@ -237,7 +253,7 @@ export function chips(options, value, onChange, { multi = false, allowNone = tru
         onChange(cur);
       },
     }, text);
-  }));
+  }).filter(Boolean));
   draw();
   return box;
 }

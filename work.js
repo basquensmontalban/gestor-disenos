@@ -3,11 +3,12 @@ import * as st from './store.js';
 import * as g from './google.js';
 import { blobGet } from './db.js';
 import { D, setDeviceIn } from './device.js';
-import { METHODS, SCAL_LEVELS, VARIANT_STATES, DESTS, SELL } from './types.js';
+import { METHODS, SCAL_LEVELS, VARIANT_STATES, DESTS, SELL, VATS } from './types.js';
 import { fmtSize } from './media.js';
 import { addPhotos, addAttachments, looksLikePhoto, thumbImg, openPhoto, openFile, checkBadge } from './files.js';
 import { streetSection } from './street.js';
 import { shopBlock } from './shop.js';
+import { openSale } from './economy.js';
 import { sampleRow, newSample, openSample } from './samples.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, suggestInput, tagsInput, fmtDateTime, nav, setKids } from './ui.js';
 
@@ -214,7 +215,7 @@ export function openWork(id) {
     );
 
     const tipo = type ? section('tipo', `Datos de ${type.name.toLowerCase()}`, null,
-      st.shownFields(type.workFields, w.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, w.fields?.[def.id], (v) => save({ fields: { [def.id]: v } }, type.letterBy?.field === def.id), 'wf', type.id)))) : null;
+      st.shownFields(type.workFields, w.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, w.fields?.[def.id], (v) => save({ fields: { [def.id]: v } }, type.letterBy?.field === def.id || st.drivesFields(type.workFields, def.id)), 'wf', type.id), def.hint))) : null;
 
     const vs = st.variantsOf(id);
     const variantes = section('variantes', 'Variantes', vs.length ? String(vs.length) : 'lo que se vende',
@@ -223,7 +224,7 @@ export function openWork(id) {
         return h('button', { class: 'vcard', onclick: () => openVariant(v.id, () => s.refresh(true)) },
           h('div', { class: 'row-main' },
             h('div', { class: 'row-title' }, v.code, ' · ', v.supportName, v.label ? ' · ' + v.label : ''),
-            h('div', { class: 'row-sub' }, [v.state, v.onDemand ? 'bajo demanda' : v.qty !== null && v.qty !== undefined ? `${v.qty} ud.` : '', st.scalOf(v) ? 'escalable: ' + st.scalOf(v).toLowerCase() : ''].filter(Boolean).join(' · '))),
+            h('div', { class: 'row-sub' }, [st.menuName('variantStates', v.state), v.onDemand ? 'bajo demanda' : v.qty !== null && v.qty !== undefined ? `${v.qty} ud.` : '', st.scalOf(v) ? 'escalable: ' + st.menuName('scal', st.scalOf(v)).toLowerCase() : ''].filter(Boolean).join(' · '))),
           h('div', { class: 'price' }, st.fmtMoney(v.price), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null));
       }),
       h('button', { class: 'btn block', onclick: addVariant }, icon('plus'), 'Añadir variante'),
@@ -343,6 +344,14 @@ export function openVariant(vid, onClose) {
   if (!first) return;
   const upd = (patch, rebuild = false) => { st.updateVariant(vid, patch); if (rebuild) s.refresh(); else fillMargin(); };
   let marginEl = null;
+  // Apunta la venta en Economía con el precio y los costes de la variante, y baja las existencias.
+  function sold() {
+    const x = st.sellOne(vid);
+    if (!x) return;
+    s.refresh();
+    const v = st.getVariant(vid);
+    toast(v?.onDemand ? 'Venta apuntada' : `Vendida una. Quedan ${v?.qty ?? 0}`, { action: 'Ver la venta', ms: 7000, onAction: () => openSale(x.id, () => s.refresh()) });
+  }
   function fillMargin() {
     const v = st.getVariant(vid);
     if (!v || !marginEl) return;
@@ -385,7 +394,7 @@ export function openVariant(vid, onClose) {
       h('button', { class: 'btn block', style: 'margin:8px 0 14px', onclick: () => newSample(vid, () => s.refresh()) }, icon('plus'), 'Apuntar una muestra'),
       h('div', { class: 'grid2' },
         field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', number('price', '€')),
-        field('IVA', select([[21, '21 %'], [10, '10 %'], [4, '4 %'], [0, '0 %']], v.vat, { onchange: (e) => upd({ vat: +e.target.value }) }), 'Propuesto según autor y soporte')),
+        field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }) }), 'Propuesto según autor y soporte')),
       h('div', { class: 'grid2' },
         field('Coste de material', number('costMat', '€'), v.onDemand ? 'Lo que cobra el proveedor' : null),
         field('Mano de obra', number('hours', 'h'))),
@@ -393,14 +402,15 @@ export function openVariant(vid, onClose) {
       toggle('Bajo demanda', !!v.onDemand, 'Sin stock: se produce al venderse', (on) => upd({ onDemand: on, qty: on ? null : v.qty }, true)),
       v.onDemand ? null : h('div', { class: 'grid2', style: 'margin-top:10px' },
         field('Cantidad', number('qty', 'ud.')),
-        field(' ', h('button', { class: 'btn', disabled: !(+v.qty > 0), onclick: () => { st.sellOne(vid); s.refresh(); toast('Vendida una. Quedan ' + (st.getVariant(vid)?.qty ?? 0)); } }, 'Vendida una'))),
+        field(' ', h('button', { class: 'btn', disabled: !(+v.qty > 0), onclick: () => sold() }, 'Vendida una'))),
+      v.onDemand ? h('button', { class: 'btn block', style: 'margin:10px 0', onclick: () => sold() }, icon('euro'), 'Apuntar una venta') : null,
       v.onDemand ? null : field('Ubicación', suggestInput(v.location, st.suggestions('location'), (x) => upd({ location: x }), { placeholder: 'Taller, casa, en depósito en…' })),
       field('Material', suggestInput(v.material, st.suggestions('material', type?.id), (x) => upd({ material: x }))),
       field('Acabado', suggestInput(v.finish, st.suggestions('finish', type?.id), (x) => upd({ finish: x }))),
       field('Dónde se vende', chips(st.S.settings.channels || [], v.channels || [], (x) => upd({ channels: x }), { multi: true }), 'Las comisiones y el envío de cada canal se ponen en Ajustes › Números'),
-      field('Método de producción', select(Object.entries(METHODS).map(([k, m]) => [k, m.name]), v.method, { onchange: (e) => upd({ method: e.target.value, scal: null }, true) })),
-      field('Escalabilidad', select([['', `Automática: ${METHODS[v.method]?.scal || '—'}`], ...SCAL_LEVELS.map((x) => [x, x])], v.scal || '', { onchange: (e) => upd({ scal: e.target.value || null }) })),
-      st.shownFields(type?.variantFields, v.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, v.fields?.[def.id], (x) => upd({ fields: { [def.id]: x } }, !!(def.warnIfSelling || def.warnIfPublishing)), 'vf', type.id))),
+      field('Método de producción', select(Object.entries(METHODS).map(([k, m]) => Object.assign([k, m.name], { off: m.off })), v.method, { onchange: (e) => upd({ method: e.target.value, scal: null }, true) })),
+      field('Escalabilidad', select([['', `Automática: ${st.menuName('scal', METHODS[v.method]?.scal) || '—'}`], ...SCAL_LEVELS], v.scal || '', { onchange: (e) => upd({ scal: e.target.value || null }) })),
+      st.shownFields(type?.variantFields, v.fields).map((def) => field(def.label + (def.hidden ? ' (retirado)' : ''), fieldCtl(def, v.fields?.[def.id], (x) => upd({ fields: { [def.id]: x } }, !!(def.warnIfSelling || def.warnIfPublishing)), 'vf', type.id), def.hint)),
       shopBlock(vid, () => s.refresh()),
       field('Enlace', text('url', { type: 'url', placeholder: 'Dirección de la publicación, si la hay' })),
       h('fieldset', {}, h('legend', {}, 'Ficha lista'),

@@ -3,6 +3,7 @@
 import * as st from './store.js';
 import * as g from './google.js';
 import { BUILTIN_TYPES, METHODS } from './types.js';
+import { listSheet } from './lists.js';
 import { h, icon, badge, field, inp, toggle, select, toast, openSheet, confirmSheet, download, nav } from './ui.js';
 
 export const PACK_KIND = 'type-pack';
@@ -51,6 +52,8 @@ function cleanField(f, where, errors, warnings) {
     else warnings.push(`${where} · ${label}: las sugerencias iniciales («seed») no son una lista de textos; se ignoran.`);
   }
   if ((kind === 'number' || kind === 'dims') && f.unit) out.unit = String(f.unit).trim().slice(0, 12);
+  if (f.when?.field && isStrList(f.when.not)) out.when = { field: String(f.when.field), not: [...f.when.not] };
+  if (isStrList(f.warnWhen) && f.warnWhen.length) out.warnWhen = f.warnWhen.filter((x) => ['si', 'no', 'unknown'].includes(x));
   if (f.hint) out.hint = String(f.hint).trim().slice(0, 200);
   for (const k of ['warnIfSelling', 'warnIfPublishing']) {
     if (!f[k]) continue;
@@ -128,7 +131,7 @@ export function validatePack(json) {
   const subset = (k) => (isStrList(raw[k]) ? raw[k].filter((r) => roles.includes(r)) : []);
   const type = {
     id, name, short: String(raw.short || name).trim().slice(0, 18), icon: String(raw.icon || '').trim().slice(0, 4), letter,
-    ...(letterBy ? { letterBy } : {}), ...(raw.handmade ? { handmade: true } : {}),
+    ...(letterBy ? { letterBy } : {}), ...(raw.handmade ? { handmade: true } : {}), ...(raw.backlit ? { backlit: true } : {}),
     workStates: states, workFields, variantFields, supports,
     materialSeed: isStrList(raw.materialSeed) ? raw.materialSeed : [], finishSeed: isStrList(raw.finishSeed) ? raw.finishSeed : [],
     fileRoles: roles, ...(subset('printRoles').length ? { printRoles: subset('printRoles') } : {}), ...(subset('scanRoles').length ? { scanRoles: subset('scanRoles') } : {}),
@@ -240,40 +243,73 @@ export function editType(id) {
   const work = () => st.clone(st.getType(id));
   let t = work();
   const save = (msg) => { st.putType({ ...t, source: t.source || (BUILTIN_TYPES[id] ? 'builtin' : 'pack') }); t = work(); s.refresh(); if (msg) toast(msg); };
+  const ws = () => st.works().filter((w) => w.type === id);
+  const usedIn = (list, fid) => { const n = new Map(); for (const r of list) for (const v of [].concat(r.fields?.[fid] ?? [])) if (v) n.set(v, (n.get(v) || 0) + 1); return n; };
+  const after = () => { t = work(); s.refresh(); };
+  const change = (fn) => { t = work(); fn(t); save(); };
+  // Una lista de valores del tipo (estados, opciones de un campo, sugerencias o roles): el nombre es el dato, y al cambiarlo cambia en las obras.
+  const values = (title, hint, get, set, used, where, fid, fixed = []) => listSheet(title, {
+    hint, join: true,
+    items: () => { const n = used(); return get(st.getType(id)).map((x) => ({ id: x, label: x, used: n.get(x) || 0, fixed: fixed.includes(x) })); },
+    rename: (x, v) => { st.renameTypeValue(id, where, fid, x.id, v); after(); },
+    move: (l) => change((q) => set(q, l.map((x) => x.id))),
+    add: (v) => change((q) => { set(q, [...get(q), v]); if (where === 'workFields' && q.letterBy?.field === fid) q.letterBy.map[v] = q.letter; }),
+    remove: (x) => {
+      const n = used().get(x.id) || 0;
+      if (n) return toast(`La usan ${n}. Ponedle el nombre de otra opción para pasarlas a esa.`, { ms: 6000 });
+      if (where === 'states' && get(st.getType(id)).length < 2) return toast('Tiene que quedar al menos uno');
+      change((q) => { set(q, get(q).filter((y) => y !== x.id)); if (where === 'workFields' && q.letterBy?.field === fid) delete q.letterBy.map[x.id]; });
+    },
+  });
+  const optsRow = (title, list, onclick) => h('button', { class: 'row srow', onclick }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, title), h('div', { class: 'row-sub' }, list.join(', ') || 'vacío')), icon('chevron'));
   const fieldRow = (f, list) => {
     const label = inp({ value: f.label });
     label.addEventListener('change', () => { const v = label.value.trim(); if (v && v !== f.label) { f.label = v; save('Nombre cambiado'); } else label.value = f.label; });
-    const opts = f.options ? inp({ value: f.options.join(', ') }) : null;
-    opts?.addEventListener('change', () => {
-      const next = uniq(opts.value.split(',').map((x) => x.trim()).filter(Boolean));
-      // Las opciones que ya se usan no se pueden quitar desde aquí (se perdería el valor de esas obras).
-      const holders = list === 'workFields' ? st.works().filter((w) => w.type === id) : st.works().filter((w) => w.type === id).flatMap((w) => st.variantsOf(w.id));
-      const used = uniq(holders.flatMap((r) => [].concat(r.fields?.[f.id] ?? [])).filter(Boolean));
-      const kept = [...next, ...used.filter((u) => !next.includes(u))];
-      if (kept.length > next.length) toast('Las opciones que ya usan algunas obras se mantienen: ' + used.filter((u) => !next.includes(u)).join(', '), { ms: 6000 });
-      f.options = kept;
-      save();
-    });
+    const holders = () => (list === 'workFields' ? ws() : ws().flatMap((w) => st.variantsOf(w.id)));
+    const key = f.options ? 'options' : f.kind === 'suggest' ? 'seed' : null;
+    const at = (q) => q[list].find((x) => x.id === f.id);
     return h('div', { class: 'tfield' + (f.hidden ? ' off' : '') },
       h('div', { class: 'grid2' }, field('Nombre', label), field('Clase', h('div', { class: 'inp', style: 'display:flex;align-items:center;opacity:.75' }, KINDS[f.kind] || f.kind))),
-      opts ? field('Opciones', opts, 'Separadas por comas') : null,
+      key ? optsRow(key === 'options' ? 'Opciones' : 'Sugerencias', f[key] || [], () => values(f.label, key === 'options' ? null : 'Lo que se propone al escribir. Lo que escribáis en las obras se propone solo.', (q) => at(q)[key] || [], (q, l) => { at(q)[key] = l; }, () => usedIn(holders(), f.id), list, f.id)) : null,
       toggle(f.hidden ? 'Oculto (se conservan sus datos)' : 'Se ve en la ficha', !f.hidden, null, (on) => { f.hidden = !on; save(on ? 'Campo visible' : 'Campo oculto: sus datos se conservan'); }));
   };
+  const addField = (list) => {
+    let label = '', kind = 'text';
+    const i = inp({ placeholder: 'Nombre del campo' });
+    i.addEventListener('input', () => { label = i.value.trim(); });
+    const p = openSheet('Campo nuevo', () => [field('Nombre', i), field('Clase', select(Object.entries(KINDS), kind, { onchange: (e) => { kind = e.target.value; } })),
+      h('button', { class: 'btn primary block', onclick: () => {
+        if (!label) return toast('Escribe un nombre');
+        const fid = 'c_' + st.uid();
+        change((q) => { q[list].push({ id: fid, label, kind, ...(['choice', 'multi'].includes(kind) ? { options: [] } : {}), ...(kind === 'suggest' ? { seed: [] } : {}) }); });
+        p.close();
+        if (['choice', 'multi'].includes(kind)) toast('Añadido. Ponedle ahora sus opciones.');
+      } }, 'Añadir')]);
+  };
+  const supports = () => listSheet('Soportes', {
+    hint: 'Qué se puede vender de una obra de este tipo. El código va en el de cada variante y no cambia.',
+    items: () => { const n = new Map(); for (const v of ws().flatMap((w) => st.variantsOf(w.id))) n.set(v.support, (n.get(v.support) || 0) + 1); return st.getType(id).supports.map((x) => ({ id: x.code, label: x.name, off: !!x.hidden, used: n.get(x.code) || 0, locked: !!BUILTIN_TYPES[id]?.supports.some((y) => y.code === x.code) })); },
+    rename: (x, v) => { st.renameSupport(id, x.id, v); after(); },
+    move: (l) => change((q) => { q.supports = l.map((x) => q.supports.find((y) => y.code === x.id)); }),
+    hide: (x, off) => change((q) => { q.supports.find((y) => y.code === x.id).hidden = off; }),
+    remove: (x) => change((q) => { q.supports = q.supports.filter((y) => y.code !== x.id); }),
+    extra: (x) => h('small', { class: 'hint' }, 'código ' + x.id),
+    add: (v) => change((q) => {
+      const base = (st.norm(v).replace(/[^a-z0-9]/g, '').toUpperCase() + 'XXX').slice(0, 3);
+      let code = base;
+      for (let i = 2; q.supports.some((y) => y.code === code); i++) code = base.slice(0, i > 9 ? 1 : 2) + i;
+      q.supports.push({ code, name: v, method: q.handmade ? 'unica' : 'digital' });
+    }),
+  });
   const s = openSheet(`${t.icon || ''} ${t.name}`.trim(), () => {
-    const states = inp({ value: t.workStates.join(', ') });
-    states.addEventListener('change', () => {
-      const next = uniq(states.value.split(',').map((x) => x.trim()).filter(Boolean));
-      const used = uniq(st.works().filter((w) => w.type === id).map((w) => w.state).filter(Boolean));
-      if (!next.length) { states.value = t.workStates.join(', '); return; }
-      t.workStates = [...next, ...used.filter((u) => !next.includes(u))];
-      save('Estados guardados');
-    });
     return [
       h('p', { class: 'muted' }, `Código ${uniq([t.letter, ...Object.values(t.letterBy?.map || {})]).join(' / ')} · ${st.works().filter((w) => w.type === id).length} obras${t.source === 'pack' ? ` · paquete v${t.packVersion || 1}` : ''}`),
-      field('Estados de la obra', states, 'En orden y separados por comas. Los que ya usan algunas obras no se pueden quitar.'),
-      h('h3', {}, 'Campos de la obra'), t.workFields.map((f) => fieldRow(f, 'workFields')),
-      h('h3', {}, 'Campos de la variante'), t.variantFields.map((f) => fieldRow(f, 'variantFields')),
-      h('p', { class: 'hint' }, 'Para añadir campos, soportes o cambiar la letra del código, pedid a Claude un paquete nuevo (podéis darle este tipo con «Guardar como paquete»).'),
+      optsRow('Estados de la obra', t.workStates, () => values('Estados de la obra', 'En el orden en que se avanza.', (q) => q.workStates, (q, l) => { q.workStates = l; }, () => { const n = new Map(); for (const w of st.alive(st.S.works)) if (w.type === id) n.set(w.state, (n.get(w.state) || 0) + 1); return n; }, 'states')),
+      optsRow('Soportes', (t.supports || []).filter((x) => !x.hidden).map((x) => x.name), supports),
+      optsRow('Qué es cada archivo', t.fileRoles || [], () => values('Qué es cada archivo', 'Los que se comprueban al subirlos no se pueden cambiar.', (q) => q.fileRoles || [], (q, l) => { q.fileRoles = l; }, () => { const ids = new Set(ws().map((w) => w.id)); const n = new Map(); for (const x of st.alive(st.S.files)) if (ids.has(x.workId) && x.role) n.set(x.role, (n.get(x.role) || 0) + 1); return n; }, 'roles', null, [...(t.printRoles || []), ...(t.scanRoles || []), 'maestro', 'vector', 'escaneo'])),
+      h('h3', {}, 'Campos de la obra'), t.workFields.map((f) => fieldRow(f, 'workFields')), h('button', { class: 'btn small', onclick: () => addField('workFields') }, icon('plus'), 'Añadir un campo'),
+      h('h3', {}, 'Campos de la variante'), t.variantFields.map((f) => fieldRow(f, 'variantFields')), h('button', { class: 'btn small', onclick: () => addField('variantFields') }, icon('plus'), 'Añadir un campo'),
+      h('p', { class: 'hint' }, 'Para cambiar la letra del código o hacer un tipo nuevo, pedid a Claude un paquete nuevo (podéis darle este tipo con «Guardar como paquete»).'),
       h('div', { class: 'btn-row', style: 'margin-top:12px' },
         h('button', { class: 'btn small', onclick: () => download(`tipo-${id}.json`, JSON.stringify(packOf(st.getType(id)), null, 1)) }, icon('download'), 'Guardar como paquete'),
         BUILTIN_TYPES[id] && st.S.types[id] && !st.S.types[id].del ? h('button', { class: 'btn small', onclick: async () => {

@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.8.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web y las fichas de escaneos ficha a ficha.
+Versión 0.12.0 · fases 1 a 5 de la especificación (obras, variantes y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 37 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
+8. Espera a que termine la barra de subida. Deben aparecer 41 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -164,7 +164,25 @@ Cada obra puede tener varias: camiseta, lámina, original, serie con molde…
 Tabla con todas las variantes: precio, costes, margen por canal y escalabilidad. Se ordena tocando las cabeceras.
 El botón de descarga guarda un CSV **interno** (lleva costes y márgenes: no es para subir a la tienda).
 
-Las pestañas **Muestras** y **Números** se pueden ocultar en cada aparato (Ajustes › Este aparato) mientras no las uséis.
+Las pestañas **Muestras**, **Proveedores**, **Números**, **Economía** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas).
+
+### Economía
+
+Ventas, gastos y resultado, por año, trimestre o mes.
+
+**Ventas**
+- **Vendida una** (en la variante) apunta la venta con su precio, su canal y sus costes, y baja las existencias. Con «Ver la venta» se corrige lo que haga falta. En las variantes bajo demanda el botón es **Apuntar una venta**.
+- **Traer datos de la tienda** (pedidos) crea una venta por pedido y producto, con su fecha y lo cobrado: su parte del total del pedido, con envío y descuentos, menos lo devuelto. Repetir el archivo no las duplica; un pedido cancelado las quita. Si ya la habíais apuntado a mano, avisa y las junta.
+- **＋ Venta** (en la pestaña) sirve para cualquier obra o para otra cosa sin ficha: un encargo, un taller…
+- Al cambiar unidades, importe o canal se recalcula lo automático. Lo que escribáis a mano se respeta.
+- **Eliminar o devuelta** repone las existencias.
+
+**Gastos**
+- **＋ Gasto**: concepto, importe, categoría, proveedor, IVA, quién lo pagó y foto del tique o la factura (va a Drive › Tienda › Gastos). **Repetir hoy** copia uno que se repite, como una cuota.
+- **Se suman solos**, no hay que apuntarlos: lo que cuestan las muestras y las comisiones, envíos y producción bajo demanda de cada venta.
+- El material de una pieza cuenta cuando apuntáis su compra, no al venderla. Por eso «Material» en una venta sirve para ver lo que os queda, pero no se suma a los gastos (se puede cambiar en cada venta).
+
+**Resumen**: ingresos, gastos y resultado; gráfico mes a mes (tocad un mes para verlo solo); en qué se gasta, dónde y qué se vende más; IVA; el umbral de la tienda propia y lo vendido en cada plataforma. El botón de descarga guarda un CSV de lo que se está viendo. Es orientativo: no sustituye a la contabilidad.
 
 ### Comprobación de archivos de impresión
 
@@ -194,6 +212,18 @@ Cada muestra es una prueba física de una variante: la camiseta que pedís al pr
 - **Decisión**: aprobada, descartada o repetir prueba. Al aprobarla, la app propone pasar la variante a «Aprobada».
 - **Pestaña Muestras**: todas, con filtros (pendientes de llegar, sin decidir, aprobadas…) y el **total gastado**. El botón de descarga guarda un CSV con las mismas columnas que la hoja.
 
+### Proveedores
+
+Una ficha por proveedor: qué hace, situación (por probar, probando, habitual, descartado), precios y calidades, envío, pedido mínimo, días que tarda, formas de pago, descuentos, cómo quiere los archivos, cambios y devoluciones, n.º de cliente, razón social, NIF, horario, redes, web, contacto, enlaces, valoración y notas.
+
+- **Vuestras propias casillas**: «Añadir otra casilla a las fichas», al final de los datos de la empresa. Sale en todos los proveedores.
+
+- **Precios**: uno por cada calidad y cantidad («100 postales de 350 g mate, 25 €»). La app calcula lo que sale cada unidad con el IVA y la parte del envío. **Copiar con otra cantidad** ahorra repetir lo demás.
+- **Comparar**: tocad un producto (por ejemplo, Postales) y salen los precios de todos los proveedores, del más barato por unidad al más caro. Se puede elegir una cantidad.
+- **IVA**: si un proveedor da los precios sin IVA, apagad «Sus precios llevan IVA» y se le suma el 21 % para comparar.
+- **Se enlaza por el nombre** con las muestras, los gastos y las variantes: la ficha enseña lo que le habéis pedido y lo que ha tardado de verdad. Al cambiarle el nombre, cambia también ahí.
+- Los nombres que ya habíais escrito y no tienen ficha salen abajo, en **Sin ficha todavía**.
+
 ### Registro de la calle
 
 Cada vez que alguien pregunta por una obra. Sustituye a la pestaña «Registro calle» de la hoja.
@@ -203,17 +233,32 @@ Cada vez que alguien pregunta por una obra. Sustituye a la pestaña «Registro c
 - **En la ficha de la obra**, sección **Calle**: el botón **+1 Me han preguntado** y la lista de preguntas.
 - **Acceso directo «Apuntar pregunta»** (Android y ordenador): abre la lista de obras con su foto, las más preguntadas primero.
 - **Orden «Las más preguntadas en la calle»** en Filtros y orden.
-- **Ajustes › Registro de la calle**: cuántas preguntas hay por mes (para la hoja de seguimiento) y el CSV con todo.
+- **Ajustes › Importar y exportar › Registro de la calle**: cuántas preguntas hay por mes (para la hoja de seguimiento) y el CSV con todo.
 - Si el botón de las tarjetas os estorba, se quita en Ajustes › Este aparato. La tarjeta sigue enseñando el número.
+
+### Ajustes: menús y listas
+
+Ajustes está repartido en secciones y tiene un buscador arriba: escribid «reserva» o «copia» y lleva al sitio.
+
+En **Ajustes › Menús y listas** están todas las listas de opciones de la app. Lo que cambiéis vale para todos los aparatos.
+
+- **Opciones** (destino, estado de la variante, IVA, categorías de gasto, formas de pago…): se cambia el nombre, se añaden, se ordenan y se quitan. Al cambiar un nombre, cambia en todo lo que ya la usaba.
+- **Quitar una opción en uso** solo la oculta: deja de ofrecerse y sigue donde estaba puesta. Las opciones de las que dependen los cálculos o la tienda se renombran u ocultan, pero no se eliminan.
+- **Palabras que vais escribiendo** (etiquetas, temáticas, materiales…): al cambiar una, cambia en todas las obras. Si le ponéis el nombre de otra que ya existe, se juntan.
+- **Estados, soportes y campos** de cada tipo de obra: también desde ahí, con «Añadir un campo».
+- **Volver a las opciones de fábrica** está al final de cada lista.
 
 ### Tipos de obra y paquetes
 
-Cada tipo (Ilustración, Cerámica, Talla de madera, Costura…) tiene sus propios campos, estados y soportes. Están en **Ajustes › Tipos de obra**.
+Cada tipo (Ilustración, Cerámica, Talla de madera, Costura, Vidrieras y Forja) tiene sus propios campos, estados y soportes. Están en **Ajustes › Tipos de obra**.
 
 - **Retocar un tipo**: toca su nombre. Puedes cambiar el nombre de los campos, las opciones de las listas y los estados, y ocultar los campos que no uséis. Lo que ya tiene datos no se borra nunca: una opción o un estado en uso se queda, y un campo oculto que tenga algo escrito sigue saliendo en esa obra con «(retirado)».
-- **Volver al de fábrica**: deshace vuestros retoques en los cuatro tipos que trae la app.
+- **Volver al de fábrica**: deshace vuestros retoques en los seis tipos que trae la app.
 - **Quitar el tipo**: solo se puede si ninguna obra lo usa.
-- **Tipo nuevo (bisutería, vidrieras, forja…)**: pedidle a Claude un *paquete de tipo*. Es un archivo `.json`. En **Ajustes › Importar y exportar › Importar un archivo de Claude**, elegidlo o pegad el texto tal cual (aunque venga entre las marcas de código de Claude). La app enseña lo que añade o cambia antes de guardar, y no deja importarlo si tiene errores. Se guarda una copia en Drive › Tienda › Paquetes de tipos.
+- **Vidrieras** (códigos `V001`…): técnica emplomada o Tiffany, vidrios, patrón, plomo o cinta de cobre, estaño, pátina, grisalla y cocción. Se venden como pieza única, serie, encargo, lámina de la foto o patrón en PDF. La foto a contraluz se marca al tocar la foto, con la etiqueta **A contraluz**.
+- **Forja** (códigos `F001`…): acero, fragua, técnicas, caldas, temple, revenido y acabado. Se venden como pieza única, serie o encargo.
+- **Campos que dependen de otro**: en Vidrieras, los del plomo o la cinta salen al elegir la técnica; en Forja, los del temple y el mango salen en herramientas, hojas y utensilios. Lo que ya tiene algo escrito se ve siempre.
+- **Tipo nuevo (bisutería, vidrio fundido…)**: pedidle a Claude un *paquete de tipo*. Es un archivo `.json`. En **Ajustes › Importar y exportar › Importar un archivo de Claude**, elegidlo o pegad el texto tal cual (aunque venga entre las marcas de código de Claude). La app enseña lo que añade o cambia antes de guardar, y no deja importarlo si tiene errores. Se guarda una copia en Drive › Tienda › Paquetes de tipos.
 - **Actualizar un tipo** con un paquete nuevo: los campos que desaparezcan pero tengan datos se ocultan, no se borran.
 - **Guardar como paquete**: descarga vuestro tipo retocado, por si queréis pasárselo a Claude para ampliarlo.
 
@@ -270,7 +315,7 @@ Los textos se guardan con el resto de los datos (`gestor.json`) y las fotos en D
 
 **Ajustes › Importar y exportar › Copia completa (ZIP)**. Un solo archivo con todo, que no depende de Google:
 
-- Los datos en JSON (se pueden volver a cargar en la app) y en CSV: obras, variantes, muestras y registro de la calle. Los CSV se abren con cualquier hoja de cálculo.
+- Los datos en JSON (se pueden volver a cargar en la app) y en CSV: obras, variantes, muestras, registro de la calle, ventas, gastos y proveedores. Los CSV se abren con cualquier hoja de cálculo.
 - Las fotos, en carpetas por tipo y obra (`Diseños/Ilustración/D001 Zorro/`).
 - Si lo marcáis, también los archivos de impresión y adjuntos (PNG, TIFF, SVG, PDF…). Pueden pesar mucho.
 - Un `LEEME.txt` que explica qué hay dentro.
@@ -285,6 +330,8 @@ Informan, pero nunca impiden guardar:
 - Variante publicada sin «Derechos cedidos» cuando el autor no es el titular.
 - Vajilla o utensilio «sin comprobar» si es apto para alimentos.
 - Pieza de costura publicada sin composición del tejido.
+- Vidriera para vender que lleva plomo (o sin comprobar), y vidriera publicada sin apuntar el embalaje.
+- Pieza de forja para vender con hoja o filo (o sin comprobar): normativa de armas blancas.
 
 ---
 
@@ -301,6 +348,7 @@ Tienda/
 │   ├── Cerámica/ …
 │   └── _Por ordenar/                (capturas sin clasificar)
 ├── Web/                             (fotos de la web)
+├── Gastos/                          (fotos de tiques y facturas)
 ├── Catálogos/                       (documentos de Google creados desde la app)
 ├── Paquetes de tipos/               (copia de cada paquete importado)
 └── Copias de seguridad/
@@ -346,10 +394,10 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 37; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › La app › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 41; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
-Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.8.1`).
-Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › La app › **Buscar actualización**.
+Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.12.1`).
+Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.
 Usad todos los aparatos con la misma versión: uno con una versión antigua no sube nada hasta actualizarse.
 
 ## Si algo falla

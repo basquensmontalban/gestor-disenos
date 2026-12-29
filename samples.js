@@ -2,11 +2,11 @@
 import * as st from './store.js';
 import { addPhotos, thumbImg, openPhoto } from './files.js';
 import { pickWork } from './capture.js';
+import { FITS, VS } from './types.js';
+import { supplierLink } from './suppliers.js';
 import { h, icon, badge, field, inp, numInput, num, toast, openSheet, confirmSheet, pickFiles, chips, suggestInput, download, nav } from './ui.js';
 
 const SCORE = [1, 2, 3, 4, 5].map((n) => [n, String(n)]);
-const FITS = [['pequena', 'Pequeña'], ['correcta', 'Correcta'], ['grande', 'Grande']];
-const VS = [['mejor', 'Mejor'], ['igual', 'Igual'], ['peor', 'Peor']];
 const DEC_CLS = { aprobada: 'ok', descartada: 'bad', repetir: 'warn' };
 const fmtDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const isGarment = (x) => {
@@ -78,6 +78,7 @@ export function openSample(id, onChange) {
       h('div', { class: 'grid2' },
         field('Proveedor', suggestInput(x.supplier, suppliers, (val) => upd({ supplier: val }))),
         field('Producción', suggestInput(x.prod, prods, (val) => upd({ prod: val }), { placeholder: 'DTG, DTFlex, gres…' }))),
+      supplierLink(x.supplier),
       garment ? field('Prenda', text('garment', { placeholder: 'Marca y modelo' })) : null,
       h('div', { class: 'grid2' }, field('Color', text('color')), field(garment ? 'Talla' : 'Tamaño', text('size'))),
       field('Coste con envío', h('div', { class: 'inline' }, cost, h('span', { class: 'unit' }, '€'))),
@@ -131,7 +132,7 @@ function sampleFromTab() {
 
 // ── Pestaña Muestras ───────────────────────────────────────
 let filter = '';
-const FILTERS = [['', 'Todas'], ['espera', 'Pendientes de llegar'], ['decidir', 'Sin decidir'], ['aprobada', 'Aprobadas'], ['descartada', 'Descartadas'], ['repetir', 'Repetir']];
+const FILTERS = () => [['', 'Todas'], ['espera', 'Pendientes de llegar'], ['decidir', 'Sin decidir'], ...st.DECISIONS];
 const passes = (x) => !filter || (filter === 'espera' ? !x.received && !x.decision : filter === 'decidir' ? !!x.received && !x.decision : x.decision === filter);
 
 export function samplesCsv() {
@@ -159,7 +160,7 @@ export function renderSamples(main) {
     h('div', { class: 'bar' },
       h('button', { class: 'btn primary', style: 'flex:1', onclick: sampleFromTab }, icon('plus'), 'Nueva muestra'),
       h('button', { class: 'icon-btn', title: 'Guardar como CSV', 'aria-label': 'Guardar como CSV', disabled: !all.length, onclick: exportCsv }, icon('download'))),
-    all.length ? h('div', { class: 'chips' }, FILTERS.map(([k, t]) => {
+    all.length ? h('div', { class: 'chips' }, FILTERS().map(([k, t]) => {
       const n = k ? count(k) : all.length;
       return k && !n && filter !== k ? null : h('button', { class: 'chip' + (filter === k ? ' on' : ''), onclick: () => { filter = k; nav.rerender(); } }, t, h('span', { class: 'n' }, String(n)));
     })) : null,

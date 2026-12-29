@@ -7,6 +7,8 @@ import { wrap } from './backup.js';
 import { ZipWriter } from './zip.js';
 import { samplesCsv } from './samples.js';
 import { asksCsv } from './street.js';
+import { salesCsv, expensesCsv } from './economy.js';
+import { suppliersCsv } from './suppliers.js';
 import { DESTS, SELL, METHODS } from './types.js';
 import { fmtSize } from './media.js';
 import { h, icon, field, inp, toggle, select, toast, openSheet, download, fmtDateTime, nav } from './ui.js';
@@ -37,7 +39,7 @@ function variantsCsv() {
     const type = st.getType(w.type);
     for (const v of st.variantsOf(w.id)) {
       const fields = (type?.variantFields || []).filter((f) => v.fields?.[f.id] !== undefined && v.fields?.[f.id] !== '').map((f) => `${f.label}: ${[].concat(v.fields[f.id]).join(', ')}`).join(' | ');
-      lines.push([q(v.code), q(st.workTitle(w)), q(v.supportName), q(v.label), q(v.state), q(v.onDemand ? 'bajo demanda' : v.qty ?? ''), nES(v.price), nES(v.vat), nES(v.costMat), nES(v.hours), q(METHODS[v.method]?.name), q(st.scalOf(v)), q(v.material), q(v.finish), q(v.location), q((v.channels || []).join(', ')), q(v.url), q(fields)].join(';'));
+      lines.push([q(v.code), q(st.workTitle(w)), q(v.supportName), q(v.label), q(st.menuName('variantStates', v.state)), q(v.onDemand ? 'bajo demanda' : v.qty ?? ''), nES(v.price), nES(v.vat), nES(v.costMat), nES(v.hours), q(METHODS[v.method]?.name), q(st.menuName('scal', st.scalOf(v))), q(v.material), q(v.finish), q(v.location), q((v.channels || []).join(', ')), q(v.url), q(fields)].join(';'));
     }
   }
   return '﻿' + lines.join('\r\n');
@@ -53,6 +55,7 @@ function filesFor({ printFiles }) {
   }
   for (const e of st.inbox()) for (const f of st.inboxPhotos(e.id)) out.push({ f, path: `Diseños/_Por ordenar/${safe(f.dname || f.orig || f.id)}` });
   for (const f of st.webPhotos()) out.push({ f, path: `Web/${safe(f.dname || f.webSlot + '.jpg')}` });
+  for (const x of st.allExpenses()) for (const f of st.receiptsOf(x.id)) out.push({ f, path: `Gastos/${safe(f.dname || `${x.date}_${f.id}.jpg`)}` });
   return out;
 }
 
@@ -105,6 +108,9 @@ export function exportSheet() {
       await zip.add(`${root}/datos/variantes.csv`, variantsCsv());
       await zip.add(`${root}/datos/muestras.csv`, samplesCsv());
       await zip.add(`${root}/datos/registro-calle.csv`, asksCsv());
+      await zip.add(`${root}/datos/ventas.csv`, salesCsv());
+      await zip.add(`${root}/datos/gastos.csv`, expensesCsv());
+      await zip.add(`${root}/datos/proveedores.csv`, suppliersCsv());
       for (const t of st.types().filter((x) => st.S.types[x.id] && !st.S.types[x.id].del)) {
         const { packOf } = await import('./packs.js');
         await zip.add(`${root}/datos/tipos/${t.id}.json`, JSON.stringify(packOf(t), null, 1));
@@ -129,8 +135,12 @@ export function exportSheet() {
         'datos/variantes.csv    Las variantes, con precios y costes.',
         'datos/muestras.csv     Las muestras.',
         'datos/registro-calle.csv  Las preguntas de la calle.',
+        'datos/ventas.csv       Las ventas, con lo cobrado, el IVA y lo que costaron.',
+        'datos/gastos.csv       Los gastos, con las muestras incluidas.',
+        'datos/proveedores.csv  Los proveedores, con sus precios, plazos y contacto.',
         'datos/tipos/           Los tipos importados o cambiados, como paquetes.',
         'Web/                   Las fotos de la web. Sus textos están en gestor.json.',
+        'Gastos/                Las fotos de los tiques y facturas.',
         'Diseños/               Fotos (y, si se eligió, archivos de impresión), en una carpeta por obra.',
         '',
         printFiles ? 'Incluye los archivos de impresión y adjuntos.' : 'No incluye los archivos de impresión ni los adjuntos (siguen en Google Drive).',
@@ -182,7 +192,7 @@ export async function catalogHtml({ scope = 'all', typeId = '', prices = true, c
     const vs = st.variantsOf(w.id);
     const vrows = vs.map((v) => {
       const m = costs ? st.worstMargin(v) : null;
-      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(v.state)}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.fmtMoney(v.price))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
+      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.fmtMoney(v.price))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
     }).join('');
     const vhead = `<tr><th>Código</th><th>Variante</th><th>Estado</th><th>Cantidad</th>${prices ? `<th>Precio${s.priceWithVat ? ' (con IVA)' : ' (sin IVA)'}</th>` : ''}${costs ? '<th>Costes</th><th>Margen</th>' : ''}</tr>`;
     const imgTag = img ? `<img src="${img}" alt="" width="${forDocs ? 180 : 220}" style="max-width:${forDocs ? 180 : 220}px;height:auto">` : '';

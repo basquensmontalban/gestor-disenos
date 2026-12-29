@@ -117,7 +117,6 @@ async function putImage(workId, it, p, { keep, role }) {
 
 // ── Productos para la web ───────────────────────────────────
 // Cada soporte marcado (lámina, camiseta…) es una variante con «Vender en la web»: lo mismo que se hace a mano en la ficha.
-const SHOP_CHANNEL = 'Tienda propia';
 function addProducts(workId, items) {
   for (const [code, x] of Object.entries(items)) {
     const v = st.createVariant(workId, code);
@@ -125,15 +124,15 @@ function addProducts(workId, items) {
     const patch = {};
     const price = num(x.price);
     if (price > 0) patch.price = st.round(price);
-    if ((st.S.settings.channels || []).includes(SHOP_CHANNEL)) patch.channels = [SHOP_CHANNEL];
+    if ((st.S.settings.channels || []).includes(st.shopChannel())) patch.channels = [st.shopChannel()];
     if (Object.keys(patch).length) st.updateVariant(v.id, patch);
     st.updateShop(v.id, { on: true, sec: x.sec || '' });
   }
 }
 function sectionSelect(value, onchange) {
-  const groups = [...new Set(SHOP_SECTIONS.map((x) => x.group))];
+  const groups = [...new Set(SHOP_SECTIONS.filter((x) => !x.off || x.id === value).map((x) => x.group))];
   return h('select', { class: 'inp', onchange: (e) => onchange(e.target.value) }, h('option', { value: '', selected: !value }, 'Elegir…'),
-    groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((x) => x.group === gr).map((x) => h('option', { value: x.id, selected: x.id === value }, x.name)))));
+    groups.map((gr) => h('optgroup', { label: gr }, SHOP_SECTIONS.filter((x) => x.group === gr && (!x.off || x.id === value)).map((x) => h('option', { value: x.id, selected: x.id === value }, x.name)))));
 }
 
 // ── Pantalla ficha a ficha ──────────────────────────────────
@@ -364,7 +363,7 @@ export async function resumeScans() {
       h('div', { class: 'sec-body' },
         field('Fecha de la obra', (() => { const i = inp({ type: 'date', value: sticky.date }); i.addEventListener('change', () => { sticky.date = i.value; }); return i; })(), 'Vacía: la de hoy. Se queda puesta para las siguientes.'),
         field('Descripción interna', (() => { const i = inp({ value: cur.descInt, placeholder: 'Una línea (opcional)' }); i.addEventListener('input', () => { cur.descInt = i.value.trim(); }); return i; })()),
-        tfields.map((def) => field(def.label, fieldCtl(def, cur.fields[def.id], (v) => { cur.fields[def.id] = v; }, 'wf', type.id))),
+        tfields.map((def) => field(def.label, fieldCtl(def, cur.fields[def.id], (v) => { cur.fields[def.id] = v; if (st.drivesFields(type.workFields, def.id)) s.refresh(); }, 'wf', type.id), def.hint)),
         h('h3', {}, 'Archivo original'),
         toggle('Guardar también el original a tamaño completo', sticky.keep, 'Para imprimir. La ficha lleva siempre una foto reducida para verla en la galería.', (on) => { sticky.keep = on; }),
         sticky.keep ? field('Qué es', select(roles.map((r) => [r, r]), roleOf(type), { onchange: (e) => { sticky.role[type.id] = e.target.value; } })) : null));

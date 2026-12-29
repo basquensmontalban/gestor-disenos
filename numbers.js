@@ -1,6 +1,6 @@
 // Pestaña Números: todas las variantes con precio, costes, margen por canal y escalabilidad.
 import * as st from './store.js';
-import { METHODS } from './types.js';
+import { METHODS, SCAL_LEVELS } from './types.js';
 import { openWork, openVariant } from './work.js';
 import { h, icon, toast, download, nav } from './ui.js';
 
@@ -13,7 +13,7 @@ const COLS = [
   ['code', 'Código'], ['name', 'Obra'], ['support', 'Variante'], ['state', 'Estado'], ['qty', 'Cant.'],
   ['price', 'Precio'], ['cost', 'Costes'], ['margin', 'Margen'], ['pct', '%'], ['scal', 'Escalabilidad'],
 ];
-const SCAL_ORDER = { 'Muy alta': 0, Media: 1, Baja: 2, Ninguna: 3 };
+const scalOrder = (x) => { const i = SCAL_LEVELS.findIndex((y) => y[0] === x); return i < 0 ? 99 : i; };
 
 function rows() {
   const out = [];
@@ -24,9 +24,9 @@ function rows() {
       const m = st.worstMargin(v);
       out.push({
         v, w, m,
-        code: v.code, name: st.workTitle(w), support: [v.supportName, v.label].filter(Boolean).join(' · '), state: v.state,
+        code: v.code, name: st.workTitle(w), support: [v.supportName, v.label].filter(Boolean).join(' · '), state: st.menuName('variantStates', v.state),
         qty: v.onDemand ? Infinity : v.qty ?? -1, price: v.price ?? -1, cost: m ? m.cost : (+v.costMat || 0),
-        margin: m ? m.margin : -1e9, pct: m ? m.pct : -1e9, scal: SCAL_ORDER[st.scalOf(v)] ?? 9,
+        margin: m ? m.margin : -1e9, pct: m ? m.pct : -1e9, scal: scalOrder(st.scalOf(v)),
       });
     }
   }
@@ -50,9 +50,9 @@ function exportCsv(list) {
     const ms = st.marginsOf(r.v);
     for (const m of ms.length ? ms : [null]) {
       lines.push([
-        q(r.v.code), q(r.name), q(st.getType(r.w.type)?.name || ''), q(st.personNames(r.w.authors)), q(r.v.supportName), q(r.v.label), q(r.v.state), q(qtyText(r.v)),
+        q(r.v.code), q(r.name), q(st.getType(r.w.type)?.name || ''), q(st.personNames(r.w.authors)), q(r.v.supportName), q(r.v.label), q(r.state), q(qtyText(r.v)),
         n(r.v.price), n(r.v.vat), n(m?.net), n(r.v.costMat), n(r.v.hours), n(m?.labor), q(m?.channel || ''), n(m?.fee), n(m?.ship), n(m?.reserve), n(m?.margin), n(m?.pct),
-        q(METHODS[r.v.method]?.name || ''), q(st.scalOf(r.v)), q(r.v.material), q(r.v.finish), q(r.v.location),
+        q(METHODS[r.v.method]?.name || ''), q(st.menuName('scal', st.scalOf(r.v))), q(r.v.material), q(r.v.finish), q(r.v.location),
       ].join(';'));
     }
   }
@@ -84,13 +84,13 @@ export function renderNumbers(main) {
           h('td', {}, h('b', {}, r.v.code)),
           h('td', {}, r.name),
           h('td', {}, r.support),
-          h('td', {}, r.v.state),
+          h('td', {}, r.state),
           h('td', {}, qtyText(r.v)),
           h('td', { style: 'text-align:right' }, st.fmtMoney(r.v.price)),
           h('td', { style: 'text-align:right' }, r.m ? st.fmtMoney(r.m.cost) : ''),
           h('td', {}, ms.map((m) => h('div', {}, h('span', { class: 'mdot ' + m.level }), st.fmtMoney(m.margin), m.channel ? h('small', { class: 'muted' }, ' ' + m.channel) : null))),
           h('td', { style: 'text-align:right' }, ms.map((m) => h('div', {}, m.pct + ' %'))),
-          h('td', {}, st.scalOf(r.v)));
+          h('td', {}, st.menuName('scal', st.scalOf(r.v))));
       })))));
   }
 
@@ -103,7 +103,7 @@ export function renderNumbers(main) {
       types.map((t) => h('button', { class: 'chip' + (typeFilter === t.id ? ' on' : ''), onclick: () => { typeFilter = t.id; nav.rerender(); } }, `${t.icon || ''} ${t.short || t.name}`.trim()))) : null,
     h('p', { class: 'muted', style: 'margin:10px 2px 0' },
       `Precios ${s.priceWithVat ? 'con' : 'sin'} IVA. Margen = precio sin IVA − material − horas × ${s.hourRate ? st.fmtMoney(s.hourRate) + '/h' : 'tarifa (sin poner)'} − comisión y envío del canal − ${st.fmtNum(s.reserve || 0)} % de reserva. `,
-      h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => nav.setTab('set') }, 'Cambiar en Ajustes')),
+      h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => nav.openSettings('numeros') }, 'Cambiar en Ajustes')),
     box].filter(Boolean));
   fill();
 }

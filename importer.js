@@ -98,7 +98,7 @@ export function planImport(json) {
       for (const k of ['price', 'costMat', 'hours', 'qty']) if (rv?.[k] !== undefined && rv?.[k] !== null && rv?.[k] !== '') { const x = num(rv[k]); if (isNaN(x)) doubts.push(`Variante ${sup?.name || ''}: «${k}» no es un número.`); else v.patch[k] = x; }
       if (rv?.vat !== undefined) { const x = num(rv.vat); if ([21, 10, 4, 0].includes(x)) v.patch.vat = x; else doubts.push(`IVA «${rv.vat}»: debe ser 21, 10, 4 o 0.`); }
       for (const k of ['material', 'finish', 'location']) if (str(rv?.[k])) { v.patch[k] = str(rv[k]); if (k === 'material') noteNew('material', v.patch[k]); }
-      if (rv?.state) { const s = VARIANT_STATES.find((x) => n(x) === n(rv.state)); if (s) v.patch.state = s; else doubts.push(`Estado de variante «${rv.state}» no existe.`); }
+      if (rv?.state) { const s = VARIANT_STATES.find((x) => n(x[0]) === n(rv.state) || n(x[1]) === n(rv.state)); if (s) v.patch.state = s[0]; else doubts.push(`Estado de variante «${rv.state}» no existe.`); }
       if (rv?.channels) { const chs = [].concat(rv.channels).map((c) => (st.S.settings.channels || []).find((x) => n(x) === n(c))).filter(Boolean); v.patch.channels = chs; }
       for (const [k, val] of Object.entries(rv?.fields || {})) {
         const def = (type?.variantFields || []).find((f) => f.id === k || n(f.label) === n(k));

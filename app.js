@@ -1,21 +1,23 @@
 // Arranque, pestañas y pantalla principal «Diseños» (galería, filtros, bandeja «Por ordenar» y «Revisar»).
 import * as st from './store.js';
 import * as g from './google.js';
-import { D, loadDevice, setDevice, setDeviceIn, onDeviceChange } from './device.js';
+import { D, loadDevice, setDevice, setDeviceIn, onDeviceChange, tabOrder } from './device.js';
 import { DESTS, SELL } from './types.js';
 import { thumbImg, looksLikePhoto } from './files.js';
 import { openWork, currentWorkId } from './work.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
-import { renderSettings, welcome, whoCheck, askOwner } from './settings.js';
+import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './settings.js';
 import { renderNumbers } from './numbers.js';
+import { renderSuppliers } from './suppliers.js';
+import { renderEconomy } from './economy.js';
 import { renderWeb, refreshSite, siteOpen } from './web.js';
 import { renderSamples } from './samples.js';
 import { plusOne, askFromShortcut } from './street.js';
 import { exportDue, exportSheet, snoozeExport } from './exporter.js';
 import { scanCount, initScans, resumeScans, startScans, pickScans, isScanImage } from './scans.js';
-import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav } from './ui.js';
+import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav, isChanging, typingIn } from './ui.js';
 
-const TABS = { works: 'Diseños', samples: 'Muestras', nums: 'Números', web: 'Web', set: 'Ajustes' };
+const TABS = { works: 'Diseños', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
 const tabOn = (t) => t === 'works' || t === 'set' || D.tabs?.[t] !== false;
 let tab = 'works';
 let query = '';
@@ -132,7 +134,7 @@ function card(w) {
     h('div', { class: 'wbar' }, authors.map((p) => h('i', { style: `background:${p.color}`, title: p.name }))),
     w.review?.on || w.imported ? h('span', { class: 'wflag', title: w.imported ? 'Importada: pendiente de revisar' : w.review.note || 'Revisar' }, icon('flag')) : null,
     h('div', { class: 'wbody' },
-      h('div', { class: 'wcode' }, w.code || 'Sin código', w.dest ? badge(destName(w.dest), w.dest === 'descartada' ? 'bad' : 'ok') : badge(w.state || 'Idea'), w.sell === 'quiza' || w.sell === 'no' ? badge(w.sell === 'no' ? 'Personal' : 'Susceptible', 'low') : null),
+      h('div', { class: 'wcode' }, w.code || 'Sin código', w.dest ? badge(destName(w.dest), w.dest === 'descartada' ? 'bad' : 'ok') : badge(w.state || 'Idea'), w.sell === 'quiza' || w.sell === 'no' ? badge(w.sell === 'quiza' && st.menuName('sell', 'quiza') === 'Susceptible de tienda' ? 'Susceptible' : st.menuName('sell', w.sell), 'low') : null),
       h('div', { class: 'wname' }, st.workTitle(w)),
       w.next ? h('div', { class: 'wnext' }, '→ ' + w.next) : null));
 }
@@ -170,7 +172,7 @@ function renderWorks(main) {
   const sellN = (id) => all.filter((w) => w.sell === id && (!D.typeTab || w.type === D.typeTab)).length;
   const sellChip = (id, text) => (all.some((w) => w.sell === id) || D.filters.sell === id
     ? h('button', { class: 'chip' + (D.filters.sell === id ? ' on' : ''), onclick: () => setDeviceIn('filters', 'sell', D.filters.sell === id ? '' : id) }, text, h('span', { class: 'n' }, String(sellN(id)))) : null);
-  const sellChips = [sellChip('si', 'Para la tienda'), sellChip('quiza', 'Susceptibles de tienda'), sellChip('no', 'Personales')].filter(Boolean);
+  const sellChips = [...SELL.filter((x) => !x.off).map(([k, t]) => sellChip(k, { quiza: { 'Susceptible de tienda': 'Susceptibles de tienda' }, no: { Personal: 'Personales' } }[k]?.[t] || t))].filter(Boolean);
 
   const fill = () => {
     const list = visibleWorks();
@@ -225,7 +227,9 @@ function render() {
   refill = null;
   if (tab === 'works') renderWorks(main);
   else if (tab === 'samples') renderSamples(main);
+  else if (tab === 'sup') renderSuppliers(main);
   else if (tab === 'nums') renderNumbers(main);
+  else if (tab === 'eco') renderEconomy(main);
   else if (tab === 'web') renderWeb(main);
   else renderSettings(main);
 }
@@ -233,10 +237,9 @@ function rerender() {
   // Las pestañas visibles se ponen al día siempre (aunque se esté tocando un interruptor de Ajustes).
   document.querySelectorAll('.tab').forEach((b) => { b.hidden = !tabOn(b.dataset.tab); });
   if (!tabOn(tab)) { setTab('works'); return; }
-  const a = document.activeElement;
-  const typing = $('#main').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName);
-  if (typing) { if (tab === 'works' && refill) refill(); }
-  else render();
+  const draw = () => { if (typingIn($('#main'))) { if (tab === 'works' && refill) refill(); } else render(); };
+  // Al pasar de un campo a otro, se espera a que el segundo tenga el cursor para no quitárselo.
+  if (isChanging()) setTimeout(draw, 30); else draw();
   refreshSite();
   sheets.filter((s) => s.live).forEach((s) => s.auto());
 }
@@ -306,6 +309,8 @@ function applyChrome() {
   document.querySelector('meta[name=theme-color]').content = dark ? '#171614' : '#b4532a';
   document.body.style.zoom = String(+D.fontScale || 1);
   document.body.dataset.cards = D.cardSize || 'm';
+  const order = tabOrder();
+  document.querySelectorAll('.tab').forEach((b) => { b.style.order = b.dataset.tab === 'set' ? 99 : order.indexOf(b.dataset.tab); });
   st.setActor(D.person && st.person(D.person) ? D.person : null);
 }
 
@@ -320,7 +325,7 @@ function handleUrlActions() {
   if (action === 'pregunta') setTimeout(askFromShortcut, 300);
 }
 
-Object.assign(nav, { render, rerender, setTab, openWork, scheduleSync, applyChrome });
+Object.assign(nav, { render, rerender, setTab, openSettings, openWork, scheduleSync, applyChrome });
 
 async function start() {
   const res = g.handleRedirect();
@@ -335,7 +340,7 @@ async function start() {
   if (res?.ok) localStorage.removeItem('silent_failed');
   else if (res?.error && /required/.test(res.error)) localStorage.setItem('silent_failed', String(Date.now()));
 
-  const names = { works: ['grid', 'Diseños'], samples: ['shirt', 'Muestras'], nums: ['table', 'Números'], web: ['image', 'Web'], set: ['gear', 'Ajustes'] };
+  const names = { works: ['grid', 'Diseños'], samples: ['shirt', 'Muestras'], sup: ['truck', 'Proveedores'], nums: ['table', 'Números'], eco: ['euro', 'Economía'], web: ['image', 'Web'], set: ['gear', 'Ajustes'] };
   document.querySelectorAll('.tab').forEach((b) => { b.append(icon(names[b.dataset.tab][0]), names[b.dataset.tab][1]); b.onclick = () => setTab(b.dataset.tab); });
   $('#fabAdd').append(icon('plus'));
   $('#fabAdd').onclick = () => quickAdd();

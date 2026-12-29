@@ -4,20 +4,44 @@
 // Clases de campo (kind): text · long · number (con unit) · yesno · ynu (sí / no / sin comprobar)
 //                         choice (options) · multi (options) · suggest (seed, aprende de lo escrito)
 
+// when: { field, not } → el campo sale al rellenar ese otro campo, salvo con esos valores (y siempre si ya tiene algo escrito).
+// warnIfSelling salta con «sin comprobar», o con los valores de warnWhen si los hay.
+
 export const METHODS = {
   digital: { name: 'Digital o bajo demanda', scal: 'Muy alta' },
   molde: { name: 'Molde o colada', scal: 'Media' },
   serie: { name: 'Serie hecha a mano', scal: 'Baja' },
   unica: { name: 'Pieza única', scal: 'Ninguna' },
 };
-export const SCAL_LEVELS = ['Muy alta', 'Media', 'Baja', 'Ninguna'];
+const same = (list) => list.map((x) => [x, x]);
+export const SCAL_LEVELS = same(['Muy alta', 'Media', 'Baja', 'Ninguna']);
 
-export const VARIANT_STATES = ['Borrador', 'Muestra pedida', 'Aprobada', 'Publicada', 'Pausada', 'Retirada'];
+// Listas de fábrica: se cambian en Ajustes › Menús y listas (menus.js las modifica al arrancar).
+export const VARIANT_STATES = same(['Borrador', 'Muestra pedida', 'Aprobada', 'Publicada', 'Pausada', 'Retirada']);
 export const DESTS = [['', 'Sin decidir'], ['vendida', 'Vendida'], ['regalada', 'Regalada'], ['nuestra', 'Nuestra'], ['descartada', 'Descartada']];
 // Qué se hace con cada obra. Es un solo dato: «personal» y «susceptible de tienda» no pueden ir a la vez.
 // Las personales (no) no salen en la vista normal ni van nunca a la tienda.
 export const SELL = [['si', 'Para la tienda'], ['quiza', 'Susceptible de tienda'], ['no', 'Personal']];
-export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final', 'Pieza final'], ['mockup', 'Mockup']];
+export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final', 'Pieza final'], ['contraluz', 'A contraluz'], ['mockup', 'Mockup']];
+export const VATS = [[21, '21 %'], [10, '10 %'], [4, '4 %'], [0, '0 %']];
+export const DECISIONS = [['aprobada', 'Aprobada'], ['descartada', 'Descartada'], ['repetir', 'Repetir prueba']];
+export const FITS = [['pequena', 'Pequeña'], ['correcta', 'Correcta'], ['grande', 'Grande']];
+export const VS = [['mejor', 'Mejor'], ['igual', 'Igual'], ['peor', 'Peor']];
+export const ASK_WHO = [['desconocido', 'Desconocido'], ['conocido', 'Conocido']];
+export const ASK_REACTIONS = [
+  ['donde', 'Preguntó dónde comprarla'], ['precio', 'Pidió precio'], ['elogio', 'Elogió el dibujo'],
+  ['comprar', 'Quiso comprarla allí mismo'], ['otra', 'Otra'],
+];
+export const EXPENSE_CATS = [
+  ['material', 'Material y consumibles'], ['herramientas', 'Herramientas y máquinas'], ['produccion', 'Producción y proveedores'], ['envios', 'Envíos y embalaje'],
+  ['ferias', 'Ferias y mercadillos'], ['publicidad', 'Publicidad'], ['web', 'Web y aplicaciones'], ['gestion', 'Autónomos, gestoría e impuestos'], ['muestras', 'Muestras'], ['otros', 'Otros'],
+];
+export const SUPPLIER_STATES = [['mirar', 'Por probar'], ['probando', 'Probando'], ['habitual', 'Habitual'], ['descartado', 'Descartado']];
+export const SUPPLIER_PAY = [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['paypal', 'PayPal'], ['bizum', 'Bizum'], ['contra', 'Contra reembolso'], ['factura', 'Factura a 30 días']];
+export const SUPPLIER_EXTRA = [];
+export const SUPPLIER_MAKES = ['Postales', 'Láminas', 'Pegatinas', 'Camisetas', 'Sudaderas', 'Bolsas de tela', 'Embalaje', 'Etiquetas', 'Arcilla y esmaltes', 'Vidrio y plomo', 'Metal', 'Madera', 'Tejidos e hilos', 'Envíos'];
+// Canales en los que vendéis vosotros; los demás son plataformas (se puede cambiar en cada canal).
+export const OWN_CHANNELS = ['Tienda propia', 'Feria', 'Venta directa'];
 export const DEFAULT_CHANNELS = ['LaTostadora', 'Tienda propia', 'Etsy', 'Feria', 'Vinted', 'Wallapop', 'Venta directa'];
 export const DEFAULT_TAGS = ['encargo', 'prueba', 'fallo', 'inspiracion'];
 
@@ -166,6 +190,86 @@ export const BUILTIN_TYPES = {
     materialSeed: ['Algodón', 'Lino', 'Lana'],
     finishSeed: [],
     fileRoles: ['patrón', 'boceto', 'ficha técnica'],
+  },
+
+  vidriera: {
+    id: 'vidriera', name: 'Vidrieras', short: 'Vidrieras', icon: '🪟', letter: 'V', handmade: true, backlit: true,
+    workStates: ['Idea', 'Patrón', 'Corte', 'Montaje', 'Soldadura', 'Pátina y limpieza', 'Terminada'],
+    workFields: [
+      { id: 'subtipo', label: 'Qué es', kind: 'choice', options: ['Panel', 'Colgante', 'Lámpara', 'Caja', 'Portavelas', 'Joya', 'Otro'] },
+      { id: 'tecnica', label: 'Técnica', kind: 'choice', options: ['Emplomada', 'Tiffany (cinta de cobre)', 'Las dos'], hint: 'Al elegirla salen los campos del plomo o de la cinta' },
+      { id: 'vidrios', label: 'Vidrios (fabricante, referencia, color y textura)', kind: 'long' },
+      { id: 'piezas', label: 'Número de piezas', kind: 'number' },
+      { id: 'patron', label: 'Patrón (de dónde sale, escala, numeración)', kind: 'text', hint: 'El archivo del patrón va en Archivos' },
+      { id: 'corte', label: 'Corte y canteado (cortador, muela)', kind: 'text' },
+      { id: 'perfil', label: 'Perfil de plomo (ancho y forma, H o U)', kind: 'text', when: { field: 'tecnica', not: ['Tiffany (cinta de cobre)'] } },
+      { id: 'masilla', label: 'Masilla (receta o marca, secado)', kind: 'text', when: { field: 'tecnica', not: ['Tiffany (cinta de cobre)'] } },
+      { id: 'cinta', label: 'Cinta de cobre (ancho y color del reverso)', kind: 'text', when: { field: 'tecnica', not: ['Emplomada'] } },
+      { id: 'estano', label: 'Estaño (aleación)', kind: 'suggest', seed: ['60/40', '50/50', '63/37', 'Sin plomo'] },
+      { id: 'fundente', label: 'Fundente', kind: 'suggest', seed: [] },
+      { id: 'patina', label: 'Pátina', kind: 'suggest', seed: ['Negra', 'Cobre', 'Sin pátina'] },
+      { id: 'grisalla', label: 'Grisalla o esmalte (marca, color, capas)', kind: 'text' },
+      { id: 'coccion', label: 'Cocción de la pintura (temperatura, curva, horno)', kind: 'text' },
+      { id: 'refuerzo', label: 'Refuerzos y marco', kind: 'text' },
+      { id: 'cuelgue', label: 'Cómo se cuelga o se instala', kind: 'text' },
+    ],
+    variantFields: [
+      { id: 'medidas', label: 'Medidas', kind: 'dims', unit: 'cm' },
+      { id: 'peso', label: 'Peso', kind: 'number', unit: 'g' },
+      { id: 'fragil', label: 'Frágil', kind: 'yesno' },
+      { id: 'embalaje', label: 'Embalaje y envío (protección, caja, seguro)', kind: 'text', warnIfPublishing: 'Es frágil: apuntad cómo se embala y se envía.' },
+      { id: 'plomo', label: 'Lleva plomo (perfil o estaño)', kind: 'ynu', warnIfSelling: 'Lleva plomo: decidlo en la descripción (no es para alimentos ni para niños) y comprobad la normativa antes de venderla, sobre todo si es una joya.', warnWhen: ['si', 'unknown'] },
+      { id: 'uso', label: 'Dónde puede estar', kind: 'choice', options: ['Interior', 'Exterior', 'Los dos'] },
+      { id: 'cuidados', label: 'Cuidados', kind: 'text' },
+    ],
+    supports: [
+      ...HAND_SUPPORTS,
+      { code: 'ENC', name: 'Encargo a medida', method: 'unica', original: true },
+      { code: 'LAM', name: 'Lámina de la foto', method: 'digital', onDemand: true },
+      { code: 'PDF', name: 'Patrón en PDF', method: 'digital', onDemand: true },
+    ],
+    materialSeed: ['Vidrio y plomo', 'Vidrio y cobre'],
+    finishSeed: ['Pátina negra', 'Pátina cobre', 'Estaño natural'],
+    fileRoles: ['patrón', 'boceto', 'ficha técnica'],
+  },
+
+  forja: {
+    id: 'forja', name: 'Forja', short: 'Forja', icon: '⚒️', letter: 'F', handmade: true,
+    workStates: ['Idea', 'Material preparado', 'Forjada', 'Tratamiento térmico', 'Limpieza', 'Acabado', 'Terminada'],
+    workFields: [
+      { id: 'subtipo', label: 'Qué es', kind: 'choice', options: ['Herramienta', 'Cuchillo u hoja', 'Utensilio', 'Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno', 'Otro'], hint: 'En herramientas, hojas y utensilios salen el temple y el mango' },
+      { id: 'filo', label: 'Tiene hoja o filo', kind: 'ynu', warnIfSelling: 'Tiene hoja o puede tenerla: revisad la normativa de armas blancas antes de venderla.', warnWhen: ['si', 'unknown'] },
+      { id: 'acero', label: 'Acero (tipo o referencia)', kind: 'suggest', seed: ['Acero dulce', 'C45', '5160', '1095', 'Reciclado'] },
+      { id: 'partida', label: 'Material de partida (perfil, medidas, procedencia)', kind: 'text' },
+      { id: 'pesoPartida', label: 'Peso de partida', kind: 'number', unit: 'g' },
+      { id: 'fragua', label: 'Fragua', kind: 'choice', options: ['Carbón', 'Gas', 'Inducción'] },
+      { id: 'combustible', label: 'Combustible y ajuste (tipo, presión, aire)', kind: 'text' },
+      { id: 'tecnicas', label: 'Técnicas', kind: 'multi', options: ['Estirado', 'Recalcado', 'Torsión', 'Curvado', 'Punzonado', 'Corte en caliente', 'Soldadura a la calda', 'Soldadura eléctrica', 'Remachado', 'Cincelado'] },
+      { id: 'tempForja', label: 'Temperatura o color de forja', kind: 'text' },
+      { id: 'caldas', label: 'Caldas (número)', kind: 'number' },
+      { id: 'utiles', label: 'Martillos, estampas y útiles', kind: 'text' },
+      { id: 'normalizado', label: 'Normalizado (ciclos y temperatura)', kind: 'text', when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'temple', label: 'Temple: temperatura', kind: 'text', when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'medioTemple', label: 'Temple: medio', kind: 'suggest', seed: ['Aceite', 'Agua', 'Salmuera', 'Aire'], when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'revenido', label: 'Revenido (temperatura o color, y tiempo)', kind: 'text', when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'dureza', label: 'Dureza (HRC o prueba de lima)', kind: 'text', when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'mango', label: 'Mango (material y fijación)', kind: 'text', when: { field: 'subtipo', not: ['Gancho o colgador', 'Herraje', 'Candelabro', 'Escultura o adorno'] } },
+      { id: 'limpieza', label: 'Limpieza (cepillo, decapado, lijado)', kind: 'text' },
+    ],
+    variantFields: [
+      { id: 'medidas', label: 'Medidas', kind: 'dims', unit: 'cm' },
+      { id: 'peso', label: 'Peso', kind: 'number', unit: 'g' },
+      { id: 'acabadoDetalle', label: 'Acabado: producto, capas y temperatura', kind: 'text' },
+      { id: 'uso', label: 'Dónde puede estar', kind: 'choice', options: ['Interior', 'Exterior', 'Los dos'] },
+      { id: 'carga', label: 'Peso que aguanta (ganchos y soportes)', kind: 'number', unit: 'kg', hint: 'Solo si lo habéis probado' },
+      { id: 'fijacion', label: 'Cómo se fija (tornillos, tacos, clavos)', kind: 'text' },
+      { id: 'alimentos', label: 'Apta para alimentos (utensilios)', kind: 'ynu', warnIfSelling: 'Sin comprobar si es apta para alimentos.' },
+      { id: 'cuidados', label: 'Cuidados (óxido, aceite, cera)', kind: 'text' },
+    ],
+    supports: [...HAND_SUPPORTS, { code: 'ENC', name: 'Encargo a medida', method: 'unica', original: true }],
+    materialSeed: ['Acero', 'Hierro', 'Acero reciclado'],
+    finishSeed: ['Aceite quemado', 'Cera', 'Pavonado', 'Pintura', 'Sin acabado'],
+    fileRoles: ['boceto', 'plantilla', 'ficha técnica'],
   },
 };
 
