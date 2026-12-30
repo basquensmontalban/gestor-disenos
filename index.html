@@ -369,6 +369,11 @@
     .cardhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; } .cardhead h3 { margin-top: 0; }
     .balance { margin-top: 12px; } .strip + .card { margin-top: 12px; }
     .balance .big { font-size: 28px; font-weight: 700; margin: 2px 0 8px; }
+    .qrow { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); } .qrow.on { border-color: var(--accent); background: var(--accent-soft); } .qrow .row-title, .qrow .row-sub { white-space: normal; }
+    .qstep { display: flex; align-items: center; gap: 4px; flex: none; } .qstep .inp { width: 52px; text-align: center; padding-inline: 4px; } .qstep .icon-btn { width: 36px; height: 36px; } .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .note-box.soft { background: var(--accent-soft); color: var(--ink); }
+    .ocover { display: block; width: 100%; height: 190px; border: 0; padding: 0; border-radius: var(--r); overflow: hidden; background: var(--line); margin: 6px 0 10px; } .ocover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .obars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; align-items: end; text-align: center; font-size: 11px; color: var(--muted); } .obars > div { display: grid; justify-items: center; gap: 3px; min-width: 0; } .obars b { font-weight: 600; color: var(--ink); } .obars i { display: block; width: 100%; max-width: 24px; background: var(--in); border-radius: 4px 4px 0 0; }
     .moretabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
     .moretabs button { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 14px 6px; display: grid; justify-items: center; gap: 6px; font-size: 14px; }
     .moretabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -522,6 +527,7 @@
   <nav class="tabbar">
     <button class="tab" data-tab="works"></button>
     <button class="tab" data-tab="stock"></button>
+    <button class="tab" data-tab="tiendas"></button>
     <button class="tab" data-tab="samples"></button>
     <button class="tab" data-tab="sup"></button>
     <button class="tab" data-tab="nums"></button>

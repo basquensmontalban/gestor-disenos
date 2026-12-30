@@ -48,6 +48,7 @@ const ICONS = {
   table: SVG('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>'),
   euro: SVG('<path d="M18.5 6.5A7 7 0 1 0 18.5 17.5"/><path d="M3.5 10.2h10M3.5 13.8h9"/>'),
   truck: SVG('<path d="M1.5 5.5h13v11h-13z"/><path d="M14.5 9.5h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  store: SVG('<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/>'),
   phone: SVG('<path d="M21 16.5v3a2 2 0 0 1-2.2 2A18 18 0 0 1 2.5 5.2 2 2 0 0 1 4.5 3h3a1.5 1.5 0 0 1 1.5 1.3l.5 3-2 2a14 14 0 0 0 6.7 6.7l2-2 3 .5a1.5 1.5 0 0 1 1.3 1.5z"/>'),
   filter: SVG('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
   inbox: SVG('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>'),

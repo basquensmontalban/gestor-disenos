@@ -138,6 +138,7 @@ export function renamePlace(from, to) {
   for (const x of alive(S().sales)) if (x.place === from) { x.place = to; x.u = t; }
   for (const m of alive(S().materials)) if (m.place === from) { m.place = to; m.u = t; }
   for (const v of alive(S().variants)) if ((v.holds || []).some((x) => x.place === from)) { v.holds = v.holds.map((x) => (x.place === from ? { ...x, place: to } : x)); v.u = t; }
+  for (const o of alive(S().outlets)) if (o.place === from) { if (o.name === from) o.name = to; o.place = to; o.u = t; }
   const cfg = { ...(S().settings.placeCfg || {}) };
   if (cfg[from]) { if (to) cfg[to] = { ...cfg[from], ...(cfg[to] || {}) }; delete cfg[from]; S().settings.placeCfg = cfg; }
   dropCache();
@@ -204,7 +205,7 @@ export const getMaterial = (id) => (id && S().materials[id] && !S().materials[id
 export const allMaterials = () => alive(S().materials).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
 export const matQty = (m) => Math.max(0, totalOf(m.id));
 export const matLow = (m) => (hasNum(m.min) ? matQty(m) <= +m.min : (index().get(m.id) || []).length > 0 && matQty(m) <= 0);
-function crud(col, blank) {
+export function crud(col, blank) {
   return {
     add(data = {}) { const t = st.stamp(); const x = { id: st.uid(), c: t, u: t, by: st.me(), ...blank(), ...data }; S()[col][x.id] = x; st.commit(); return x; },
     get: (id) => (id && S()[col][id] && !S()[col][id].del ? S()[col][id] : null),
@@ -223,7 +224,7 @@ export function restoreMaterial({ copy, moves }) { const t = st.stamp(); for (co
 
 // ── Cobros pendientes ──────────────────────────────────────
 // De una venta «sin cobrar» falta lo cobrado menos la señal y, si es una plataforma, menos su comisión (se la queda).
-export const takesFee = (x) => !!x.channel && st.isPlatform(x.channel);
+export const takesFee = (x) => !!x.outletId || (!!x.channel && st.isPlatform(x.channel));
 export const moneyIn = (x) => Math.max(0, st.round((+x.amount || 0) - (takesFee(x) ? +x.fee || 0 : 0)));
 export const pendingOf = (x) => (x.owed ? Math.max(0, st.round(moneyIn(x) - (+x.got || 0))) : 0);
 export const paysLater = (ch) => (ch ? S().settings.channelCfg?.[ch]?.later ?? /tostadora/i.test(ch) : false);

@@ -247,6 +247,7 @@ const ext = (name, fallback = '') => { const m = String(name || '').match(/\.([a
 function driveName(f, w) {
   if (f.webSlot) return `web_${slug(f.webSlot)}_${f.id}.jpg`;
   if (f.ecoId) { const x = st.getExpense(f.ecoId); return [x?.date, slug(x?.concept || 'gasto'), f.id].filter(Boolean).join('_') + '.jpg'; }
+  if (f.outletId) return ['tienda', slug(st.getOutlet(f.outletId)?.name || ''), st.ymd(new Date(f.c || Date.now())), f.id].filter(Boolean).join('_') + '.jpg';
   if (!w) return `captura-${f.id}.${ext(f.orig, 'jpg')}`;
   if (!st.S.settings.rename) return clean(f.orig) || `${f.kind === 'photo' ? 'foto' : 'archivo'}-${f.id}.${ext(f.orig, 'jpg')}`;
   const sameWork = st.alive(st.S.files).filter((x) => x.workId === w.id && x.id !== f.id && x.dname && !/^captura-/.test(x.dname));
@@ -309,11 +310,12 @@ async function syncFiles(root) {
   let inboxFolder = null;
   let webFolder = null;
   let ecoFolder = null;
+  let outFolder = null;
   for (const f of files) {
     const w = f.workId ? st.getWork(f.workId) : null;
     if (f.workId && !w?.folderId) continue;
     try {
-      const parent = f.webSlot ? (webFolder = webFolder || await subFolder('Web', root)) : f.ecoId ? (ecoFolder = ecoFolder || await subFolder('Gastos', root)) : w ? w.folderId : (inboxFolder = inboxFolder || await subFolder('_Por ordenar', dis));
+      const parent = f.webSlot ? (webFolder = webFolder || await subFolder('Web', root)) : f.ecoId ? (ecoFolder = ecoFolder || await subFolder('Gastos', root)) : f.outletId ? (outFolder = outFolder || await subFolder('Tiendas', root)) : w ? w.folderId : (inboxFolder = inboxFolder || await subFolder('_Por ordenar', dis));
       if (!f.driveId) {
         const blob = await blobGet('p:' + f.id);
         if (!blob) continue;                       // lo tiene pendiente el otro aparato

@@ -1,6 +1,6 @@
 // Versión de la app. Va también en los datos de Drive: un aparato con una versión anterior
 // no sube cambios encima de los de una versión más nueva (podría estropearlos).
-export const VERSION = '0.19.1';
+export const VERSION = '0.20.0';
 
 // Compara «1.10.1» con «1.9.2»: >0 si a es más nueva.
 export function cmpVer(a, b) {

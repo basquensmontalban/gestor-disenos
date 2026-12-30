@@ -63,6 +63,7 @@ const VALUES = {
   sell: works((w) => w.sell), dests: works((w) => w.dest), photoTags: of('files', (f) => f.tag), phases: () => [...of('files', (f) => (f.trashed ? '' : f.phase))(), ...vars((v) => v.phase)()], axes: () => st.alive(st.S.variants).flatMap((v) => (v.opts || []).map((a) => a.id)), variantStates: vars((v) => v.state), methods: vars((v) => v.method), scal: vars((v) => v.scal),
   vats: () => [...st.alive(st.S.variants), ...st.alive(st.S.sales), ...st.alive(st.S.expenses)].map((x) => x.vat), sections: vars((v) => v.shop?.sec),
   decisions: of('samples', (x) => x.decision), fits: of('samples', (x) => x.fit), vs: of('samples', (x) => x.vsRef), supStates: of('suppliers', (x) => x.state), supPay: () => st.alive(st.S.suppliers).flatMap((x) => x.pay || []),
+  outStates: of('outlets', (x) => x.state), outKinds: of('outlets', (x) => x.kind), outDeals: of('outlets', (x) => x.deal), outSpaces: () => st.alive(st.S.outlets).flatMap((x) => (x.spaces || []).map((y) => y.kind)), outExtra: () => st.alive(st.S.outlets).flatMap((x) => Object.keys(x.extra || {}).filter((k) => x.extra[k])),
   supExtra: () => st.alive(st.S.suppliers).flatMap((x) => Object.keys(x.extra || {}).filter((k) => x.extra[k])), expenseCats: of('expenses', (x) => x.cat), moveKinds: of('moves', (x) => x.kind), materialCats: of('materials', (x) => x.cat), materialUnits: of('materials', (x) => x.unit), askReactions: of('asks', (x) => x.reaction), askWho: of('asks', (x) => x.who),
 };
 function countOf(id) {

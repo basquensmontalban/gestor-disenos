@@ -62,8 +62,8 @@ const cq = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
 const cn = (x) => (x === null || x === undefined || x === '' ? '' : String(st.round(x)).replace('.', ','));
 const csv = (head, rows) => '\ufeff' + [head.map(cq).join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
 export function salesCsv(list = st.allSales()) {
-  return csv(['Fecha', 'Código', 'Producto', 'Unidades', 'Canal', 'Pedido', 'Cobrado', 'IVA %', 'Base sin IVA', 'IVA', 'Comisión', 'Envío a vuestro cargo', 'Material o producción', 'Ese coste cuenta como gasto', 'Falta por cobrar', 'Cobrada el', 'Lo recibió', 'Notas'],
-    list.map((x) => [cq(x.date), cq(st.getVariant(x.variantId)?.code || x.code), cq(st.getWork(x.workId)?.name || x.name), cn(x.units), cq(x.channel), cq(x.order), cn(x.amount), cn(x.vat),
+  return csv(['Fecha', 'Código', 'Producto', 'Unidades', 'Canal', 'Tienda física', 'Pedido', 'Cobrado', 'IVA %', 'Base sin IVA', 'IVA', 'Comisión', 'Envío a vuestro cargo', 'Material o producción', 'Ese coste cuenta como gasto', 'Falta por cobrar', 'Cobrada el', 'Lo recibió', 'Notas'],
+    list.map((x) => [cq(x.date), cq(st.getVariant(x.variantId)?.code || x.code), cq(st.getWork(x.workId)?.name || x.name), cn(x.units), cq(x.channel), cq(st.getOutlet(x.outletId)?.name), cq(x.order), cn(x.amount), cn(x.vat),
       cn(x.amount === null ? null : noVat(x.amount, x.vat)), cn(x.amount === null ? null : x.amount - noVat(x.amount, x.vat)), cn(x.fee), cn(x.ship), cn(x.cost), cq(x.costIn ? 'sí' : 'no'), cn(st.pendingOf(x)), cq(x.paidAt), cq(st.payerName(x.paidTo)), cq(x.notes)]));
 }
 export function expensesCsv(list = spending()) {
@@ -123,7 +123,8 @@ export function openSale(id, onChange) {
         field('Cobrado en total (con IVA)', money('amount')),
         field('IVA', select(VATS, x.vat, { onchange: (e) => upd({ vat: +e.target.value }, true) }))),
       missing,
-      field('Dónde', chips(channels, x.channel, (c) => upd({ channel: c }, true)), 'Si la plataforma vende por vosotros (LaTostadora), poned en «Cobrado» lo que os paga a vosotros'),
+      field('Dónde', chips(channels, x.channel, (c) => upd({ channel: c, ...(c === st.outletChannel() ? {} : { outletId: null }) }, true)), 'Si la plataforma vende por vosotros (LaTostadora), poned en «Cobrado» lo que os paga a vosotros'),
+      st.allOutlets().length && (x.outletId || x.channel === st.outletChannel()) ? field('En qué tienda', select([['', 'Sin decir cuál'], ...st.allOutlets().map((o) => [o.id, o.name || 'Sin nombre'])], x.outletId || '', { onchange: (e) => { const o = st.getOutlet(e.target.value), p = st.outletPlace(o), here = o && x.stock && st.placesOf(x.variantId).some((q) => q.place === p && q.n > 0); upd({ outletId: o?.id || null, ...(here ? { place: p } : {}) }, true); } }), 'La comisión se calcula con la de su ficha') : null,
       h('h3', {}, 'Lo que os ha costado'),
       h('div', { class: 'grid2' }, field('Comisión', money('fee')), field('Envío a vuestro cargo', money('ship'))),
       field('Material o producción', money('cost')),
@@ -268,7 +269,7 @@ function summary(sales, spent) {
   const cats = [...groups(spent, (x) => catName(x.cat), (x) => x.amount), ...[
     ['Comisiones de las ventas', sum(sales, (x) => x.fee)], ['Envíos de las ventas', sum(sales, (x) => x.ship)], ['Producción bajo demanda', sum(sales, (x) => (x.costIn ? x.cost : 0))],
   ].filter((x) => x[1]).map(([k, v]) => ({ k, v, auto: true }))].sort((a, b) => b.v - a.v);
-  const chans = groups(sales, (x) => x.channel || 'Sin indicar', (x) => x.amount);
+  const chans = groups(sales, (x) => st.soldAt(x) || 'Sin indicar', (x) => x.amount);
   const tops = groups(sales, saleName, (x) => x.amount).sort((a, b) => b.n - a.n || b.v - a.v).slice(0, 5);
   const paid = groups(spent.filter((x) => x.paidBy), (x) => x.paidBy, (x) => x.amount);
   const noPrice = sales.filter((x) => x.amount === null).length;
@@ -276,7 +277,7 @@ function summary(sales, spent) {
   const lm = lastMonths();
   const reached = lm.slice(0, 3).every((m) => m.units >= goal());
   // Las plataformas informan por año natural, aunque aquí se esté mirando un mes.
-  const plats = groups(st.allSales().filter((x) => inPeriod(x.date, year, '') && x.channel && st.isPlatform(x.channel)), (x) => x.channel, (x) => x.amount);
+  const plats = groups(st.allSales().filter((x) => inPeriod(x.date, year, '') && x.channel && !x.outletId && st.isPlatform(x.channel)), (x) => x.channel, (x) => x.amount);
   const quarter = !period || period[0] === 'q';
   return [
     h('div', { class: 'estats' },
@@ -328,7 +329,7 @@ function saleRow(x) {
   return h('button', { class: 'row', onclick: () => openSale(x.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('euro')), cover ? thumbImg(cover) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, (x.units > 1 ? x.units + ' × ' : '') + saleName(x)),
-      h('div', { class: 'row-sub' }, [day(x.date), x.channel, x.order ? 'pedido ' + x.order : '', x.owed ? 'sin cobrar' : ''].filter(Boolean).join(' · '))), amountEl(x));
+      h('div', { class: 'row-sub' }, [day(x.date), st.soldAt(x), x.order ? 'pedido ' + x.order : '', x.owed ? 'sin cobrar' : ''].filter(Boolean).join(' · '))), amountEl(x));
 }
 function expenseRow(x) {
   const ph = x.sample ? st.samplePhotos(x.id)[0] : st.receiptsOf(x.id)[0];

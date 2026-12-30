@@ -18,7 +18,7 @@ const redraw = () => nav.rerender();
 export const owedTotal = () => st.round(st.sumBy(st.owedSales(), st.pendingOf));
 const late = (x) => !!x.dueAt && x.dueAt < st.ymd();
 export const lateCount = () => st.owedSales().filter(late).length;
-function collect(list, title) {
+export function collect(list, title, done) {
   let date = st.ymd(), to = st.people().length > 1 ? st.COMMON : '';
   const s = openSheet('Marcar como cobradas', () => {
     const d = inp({ type: 'date', value: date }); d.addEventListener('change', () => { date = d.value || date; });
@@ -26,14 +26,14 @@ function collect(list, title) {
       h('p', { style: 'margin-top:0' }, h('b', {}, title), `: ${plural(list.length, 'venta', 'ventas')}, ${euro(st.sumBy(list, st.pendingOf))}`),
       field('Fecha del cobro', d),
       st.people().length ? field('Quién lo ha recibido', chips(st.payers(), to, (p) => { to = p; }), 'Sirve para las cuentas entre los dos') : null,
-      h('button', { class: 'btn block primary', onclick: () => { const undo = st.collectSales(list.map((x) => x.id), { date, to }); s.close(); toast('Cobro apuntado', { action: 'Deshacer', ms: 7000, onAction: undo }); } }, 'Cobradas'),
+      h('button', { class: 'btn block primary', onclick: () => { const undo = st.collectSales(list.map((x) => x.id), { date, to }); s.close(); toast('Cobro apuntado', { action: 'Deshacer', ms: 7000, onAction: undo }); done?.(); } }, 'Cobradas'),
     ];
   });
 }
 export function owedView() {
   const all = st.owedSales();
   const by = new Map();
-  for (const x of all) { const k = x.channel || 'Encargos y otras'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  for (const x of all) { const k = st.soldAt(x) || 'Encargos y otras'; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   if (!all.length) return [empty('euro', 'No hay nada pendiente de cobrar.', 'Al apuntar una venta, enciende «Falta cobrarla» si el dinero aún no ha llegado. En Ajustes › Canales de venta se elige qué canales pagan más tarde: LaTostadora ya viene así.')];
   return [
     h('div', { class: 'estats two' },

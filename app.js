@@ -11,6 +11,7 @@ import { quickAdd, captureNow, openInbox } from './capture.js';
 import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './settings.js';
 import { renderNumbers } from './numbers.js';
 import { renderSuppliers } from './suppliers.js';
+import { renderOutlets } from './tiendas.js';
 import { renderEconomy } from './economy.js';
 import { renderStock, stockAlerts } from './stock.js';
 import { renderWeb, refreshSite, siteOpen } from './web.js';
@@ -20,7 +21,7 @@ import { exportDue, exportSheet, snoozeExport } from './exporter.js';
 import { scanCount, initScans, resumeScans, startScans, pickScans, isScanImage } from './scans.js';
 import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav, isChanging, typingIn } from './ui.js';
 
-const TABS = { works: 'Diseños', stock: 'Existencias', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
+const TABS = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
 const tabOn = (t) => t === 'works' || t === 'set' || D.tabs?.[t] !== false;
 let tab = 'works';
 let query = '';
@@ -246,22 +247,23 @@ function renderWorks(main) {
 
 // ── Pestañas ───────────────────────────────────────────────
 // En el móvil no caben todas: se ven las cuatro primeras y el resto pasa a «Más».
-const TAB_ICONS = { works: 'grid', stock: 'box', samples: 'shirt', sup: 'truck', nums: 'table', eco: 'euro', web: 'image', set: 'gear', more: 'more' };
+const TAB_ICONS = { works: 'grid', stock: 'box', tiendas: 'store', samples: 'shirt', sup: 'truck', nums: 'table', eco: 'euro', web: 'image', set: 'gear', more: 'more' };
 const narrow = matchMedia('(max-width: 639px)');
 const visibleTabs = () => [...tabOrder().filter(tabOn), 'set'];
 const foldedTabs = () => { const v = visibleTabs(); return narrow.matches && v.length > 5 ? v.slice(4) : []; };
+const tabAlerts = () => ({ stock: tabOn('stock') ? stockAlerts() : 0, tiendas: tabOn('tiendas') ? st.outletsAlert() : 0 });
 function drawTabs() {
-  const fold = foldedTabs(), n = tabOn('stock') ? stockAlerts() : 0;
+  const fold = foldedTabs(), alerts = tabAlerts();
   document.querySelectorAll('.tab').forEach((b) => {
     const t = b.dataset.tab, more = t === 'more';
     b.hidden = more ? !fold.length : !tabOn(t) || fold.includes(t);
     b.classList.toggle('on', more ? fold.includes(tab) : t === tab);
     const c = b.querySelector('.count');
-    if (c) { c.hidden = !n || (more && !fold.includes('stock')); c.textContent = String(n); }
+    if (c) { const n = more ? fold.reduce((a, x) => a + (alerts[x] || 0), 0) : alerts[t] || 0; c.hidden = !n; c.textContent = String(n); }
   });
 }
 function moreTabs() {
-  const s = openSheet('Más', () => h('div', { class: 'moretabs' }, foldedTabs().map((t) => h('button', { class: t === tab ? 'on' : '', 'data-more': t, onclick: () => { s.close(); setTab(t); } }, icon(TAB_ICONS[t]), TABS[t], t === 'stock' && stockAlerts() ? badge(String(stockAlerts()), 'warn') : null))));
+  const s = openSheet('Más', () => h('div', { class: 'moretabs' }, foldedTabs().map((t) => h('button', { class: t === tab ? 'on' : '', 'data-more': t, onclick: () => { s.close(); setTab(t); } }, icon(TAB_ICONS[t]), TABS[t], tabAlerts()[t] ? badge(String(tabAlerts()[t]), 'warn') : null))));
 }
 narrow.addEventListener('change', () => drawTabs());
 
@@ -273,6 +275,7 @@ function render() {
   refill = null;
   if (tab === 'works') renderWorks(main);
   else if (tab === 'stock') renderStock(main);
+  else if (tab === 'tiendas') renderOutlets(main);
   else if (tab === 'samples') renderSamples(main);
   else if (tab === 'sup') renderSuppliers(main);
   else if (tab === 'nums') renderNumbers(main);
@@ -390,7 +393,7 @@ async function start() {
   if (res?.ok) localStorage.removeItem('silent_failed');
   else if (res?.error && /required/.test(res.error)) localStorage.setItem('silent_failed', String(Date.now()));
 
-  document.querySelectorAll('.tab').forEach((b) => { const t = b.dataset.tab; b.append(icon(TAB_ICONS[t]), TABS[t] || 'Más'); if (t === 'stock' || t === 'more') b.append(h('span', { class: 'count', hidden: true })); b.onclick = () => (t === 'more' ? moreTabs() : setTab(t)); });
+  document.querySelectorAll('.tab').forEach((b) => { const t = b.dataset.tab; b.append(icon(TAB_ICONS[t]), TABS[t] || 'Más'); if (t === 'stock' || t === 'tiendas' || t === 'more') b.append(h('span', { class: 'count', hidden: true })); b.onclick = () => (t === 'more' ? moreTabs() : setTab(t)); });
   $('#fabAdd').append(icon('plus'));
   $('#fabAdd').onclick = () => quickAdd();
   $('#fabCam').append(icon('camera'));

@@ -6,16 +6,18 @@ import { anyField, fieldsOf, valueOf, renameMake } from './kinds.js';
 import { applyMenus, menu, menuItems } from './menus.js';
 export { DECISIONS, ASK_WHO, ASK_REACTIONS };
 export { menuName } from './menus.js';
-import { seedMoves, adoptOldQty, recount, dropCache, renamePlace, setCount, pickPlace, afterStock, paysLater } from './ledger.js';
+import { seedMoves, adoptOldQty, recount, dropCache, renamePlace, setCount, pickPlace, placesOf, afterStock, paysLater } from './ledger.js';
 export * from './ledger.js';
 export * from './kinds.js';
 export * from './options.js';
+export * from './outlets.js';
+import { getOutlet, outletFee, outletGross, outletChannel } from './outlets.js';
 import { asCombo, comboLabel, eachCombo, hasOpts, mirror } from './options.js';
 
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
 export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'notes'];
 
@@ -48,6 +50,7 @@ const DEFAULT_SETTINGS = {
   marginGood: 30,       // margen en verde a partir de este %
   marginMid: 10,        // en naranja a partir de este %; por debajo, rojo
   channelCfg: {},       // por canal: { pct: comisión %, fixed: € por venta, ship: € de envío a vuestro cargo, later: paga más tarde }
+  outletStale: 60,      // días sin venderse para señalar un producto en una tienda física
   lowStock: 2,          // avisar cuando queden estas unidades o menos
   placeCfg: {},         // por sitio: { away: lo que hay ahí no se ofrece en la web }
   channels: DEFAULT_CHANNELS,
@@ -176,6 +179,10 @@ export function replaceAll(data) {
     for (const f of Object.values(S.files || {})) if (f.ecoId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
   }
   if (!data.suppliers) fresh.suppliers = clone(S.suppliers || {});   // y con los proveedores
+  if (!data.outlets) {                                               // y con las tiendas físicas
+    for (const k of ['outlets', 'outOrders']) fresh[k] = clone(S[k] || {});
+    for (const f of Object.values(S.files || {})) if (f.outletId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
+  }
   // Una copia anterior al historial de existencias: empieza de nuevo con las cantidades de la copia; lo demás se conserva.
   if (!data.moves) {
     for (const k of ['materials', 'fixed', 'settles']) fresh[k] = clone(S[k] || {});
@@ -288,12 +295,14 @@ export function renameSupport(typeId, code, name) {
   const n = now();
   t.supports.find((x) => x.code === code).name = name;
   const ids = new Set(alive(S.works).filter((w) => w.type === typeId).map((w) => w.id));
+  const was = getType(typeId).supports.find((x) => x.code === code)?.name;
   for (const v of alive(S.variants)) if (ids.has(v.workId) && v.support === code) { v.supportName = name; v.u = n; }
+  for (const o of alive(S.outlets)) if ((o.spaces || []).some((x) => x.fits?.includes(was))) { o.spaces = o.spaces.map((x) => ({ ...x, fits: (x.fits || []).map((k) => (k === was ? name : k)) })); o.u = n; }
   putType(t);
 }
 // El canal de la tienda propia puede llamarse de otra manera.
 export const shopChannel = () => S.settings.shopChannel || 'Tienda propia';
-export const isPlatform = (c) => S.settings.channelCfg?.[c]?.platform ?? !OWN_CHANNELS.includes(c);
+export const isPlatform = (c) => S.settings.channelCfg?.[c]?.platform ?? !(OWN_CHANNELS.includes(c) || c === outletChannel());
 
 // ── Personas ───────────────────────────────────────────────
 export const PERSON_COLORS = ['#2f7d5b', '#3f6fb5', '#8a4fa8', '#b08a00', '#b3372b', '#5a6772'];
@@ -757,6 +766,7 @@ export function renameChannel(from, to) {
   }
   for (const x of alive(S.sales)) if (x.channel === from) { x.channel = to; x.u = t; }
   if (from === shopChannel()) S.settings.shopChannel = to;
+  if (from === outletChannel()) S.settings.outletChannel = to;
 }
 
 // ── Archivos (fotos y adjuntos) ────────────────────────────
@@ -918,12 +928,15 @@ const hasNum = (x) => x !== null && x !== undefined && x !== '' && !isNaN(+x);
 const goodsOf = (x) => {
   const v0 = getVariant(x.variantId), v = v0 && x.combo ? asCombo(v0, x.combo) : v0;
   const unit = v ? marginOf(v)?.gross ?? null : null;
-  return { amount: unit === null ? null : round(unit * x.units), cost: v && hasNum(v.costMat) ? round(+v.costMat * x.units) : null };
+  const o = getOutlet(x.outletId), gross = unit === null ? null : round(unit * x.units);
+  return { amount: o ? outletGross(o, gross) : gross, cost: v && hasNum(v.costMat) ? round(+v.costMat * x.units) : null };
 };
 export function channelCosts(amount, channel) {
   const c = (channel && S.settings.channelCfg?.[channel]) || {};
   return { fee: round((+amount || 0) * ((+c.pct || 0) / 100) + (+c.fixed || 0)), ship: round(+c.ship || 0) };
 }
+// Lo que se queda quien vende: la comisión de la tienda física o la del canal.
+const sellCosts = (x, amount, channel) => { const o = getOutlet(x.outletId); return o ? { fee: outletFee(o, amount), ship: 0 } : channelCosts(amount, channel); };
 // Una venta ha cambiado: la cantidad se vuelve a contar desde el historial. Al agotarse todo, la obra pasa a «Vendida»; al devolver, deja de estarlo.
 function moveStock(variantId) {
   const v = getVariant(variantId);
@@ -948,7 +961,7 @@ export function addSale(data = {}, { stock = true } = {}) {
   const g = goodsOf(x);
   if (!('amount' in data)) x.amount = g.amount;
   if (!('cost' in data)) x.cost = g.cost;
-  const c = channelCosts(x.amount, x.channel);
+  const c = sellCosts(x, x.amount, x.channel);
   if (!('fee' in data)) x.fee = c.fee;
   if (!('ship' in data)) x.ship = c.ship;
   if (stock && v && !v.onDemand && +v.qty > 0) { x.stock = Math.min(x.units, +v.qty); if (!('place' in data)) x.place = pickPlace(v.id, x.stock); }
@@ -964,18 +977,19 @@ export function updateSale(id, patch) {
   if (!x) return null;
   const old = clone(x);
   const nx = { ...x, ...patch };
-  if (nx.units !== old.units || (nx.combo || '') !== (old.combo || '')) {
+  const moved = (nx.outletId || '') !== (old.outletId || '');
+  if (nx.units !== old.units || (nx.combo || '') !== (old.combo || '') || moved) {
     const g0 = goodsOf(old), g1 = goodsOf(nx);
     for (const k of ['amount', 'cost']) if (!(k in patch) && eq(old[k], g0[k])) nx[k] = g1[k];
     const v = getVariant(x.variantId);
     const extra = nx.units - old.units;
     let move = 0;
-    if (extra > 0 && old.stock && old.stock === old.units && v) move = Math.min(extra, +v.qty || 0);
+    if (extra > 0 && old.stock && old.stock === old.units && v) move = Math.min(extra, old.outletId && old.place ? Math.max(0, placesOf(v.id).find((p) => p.place === old.place)?.n || 0) : +v.qty || 0);
     if (extra < 0) move = -Math.max(0, old.stock - nx.units);
     nx.stock = (old.stock || 0) + move;
   }
-  if (!eq(nx.amount, old.amount) || nx.channel !== old.channel) {
-    const c0 = channelCosts(old.amount, old.channel), c1 = channelCosts(nx.amount, nx.channel);
+  if (!eq(nx.amount, old.amount) || nx.channel !== old.channel || moved) {
+    const c0 = sellCosts(old, old.amount, old.channel), c1 = sellCosts(nx, nx.amount, nx.channel);
     for (const k of ['fee', 'ship']) if (!(k in patch) && eq(+old[k] || 0, c0[k])) nx[k] = c1[k];
   }
   if (nx.channel !== old.channel && !('owed' in patch) && !old.paidAt && !!old.owed === paysLater(old.channel)) nx.owed = paysLater(nx.channel);

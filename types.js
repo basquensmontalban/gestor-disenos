@@ -46,6 +46,11 @@ export const FIXED_EVERY = [[1, 'Cada mes'], [2, 'Cada 2 meses'], [3, 'Cada 3 me
 export const SUPPLIER_STATES = [['mirar', 'Por probar'], ['probando', 'Probando'], ['habitual', 'Habitual'], ['descartado', 'Descartado']];
 export const SUPPLIER_PAY = [['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['paypal', 'PayPal'], ['bizum', 'Bizum'], ['contra', 'Contra reembolso'], ['factura', 'Factura a 30 días']];
 export const SUPPLIER_EXTRA = [];
+export const OUTLET_STATES = [['mirar', 'Por visitar'], ['hablando', 'En conversación'], ['activa', 'Vendiendo'], ['pausa', 'En pausa'], ['cerrada', 'Ya no']];
+export const OUTLET_DEALS = [['deposito', 'Depósito'], ['firme', 'Compra las piezas'], ['alquiler', 'Pagamos el espacio']];
+export const OUTLET_KINDS = [['regalo', 'Regalo y decoración'], ['libreria', 'Librería o papelería'], ['artesania', 'Artesanía'], ['galeria', 'Galería o museo'], ['moda', 'Moda y complementos'], ['cafe', 'Cafetería o bar'], ['turismo', 'Turismo'], ['otra', 'Otra']];
+export const OUTLET_SPACES = [['estanteria', 'Estantería'], ['mesa', 'Mesa o mostrador'], ['pared', 'Pared'], ['perchero', 'Perchero'], ['expositor', 'Expositor'], ['escaparate', 'Escaparate'], ['suelo', 'Suelo'], ['otro', 'Otro']];
+export const OUTLET_EXTRA = [];
 export const SUPPLIER_MAKES = ['Postales', 'Láminas', 'Pegatinas', 'Camisetas', 'Sudaderas', 'Bolsas de tela', 'Tazas impresas', 'Embalaje', 'Etiquetas', 'Arcilla y esmaltes', 'Vidrio y plomo', 'Metal', 'Madera', 'Tejidos e hilos', 'Envíos'];
 // Canales en los que vendéis vosotros; los demás son plataformas (se puede cambiar en cada canal).
 export const OWN_CHANNELS = ['Tienda propia', 'Feria', 'Venta directa'];

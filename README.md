@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.19.1 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.20.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -194,7 +194,7 @@ Cada imagen de una ilustración lleva su fase: Lápiz, Línea, Acuarela, Foto co
 Tabla con todos los productos: precio, costes, margen por canal y escalabilidad. Se ordena tocando las cabeceras.
 El botón de descarga guarda un CSV **interno** (lleva costes y márgenes: no es para subir a la tienda).
 
-Las pestañas **Existencias**, **Muestras**, **Proveedores**, **Números**, **Economía** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas). En el móvil se ven las cuatro primeras y las demás están en **Más**.
+Las pestañas **Existencias**, **Muestras**, **Proveedores**, **Números**, **Economía**, **Tiendas** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas). En el móvil se ven las cuatro primeras y las demás están en **Más**.
 
 ### Existencias
 
@@ -235,6 +235,24 @@ Ventas, gastos y resultado, por año, trimestre o mes.
 - **Por cobrar**: ventas hechas cuyo dinero no ha llegado, por canal. En la ficha de la venta, **Falta cobrarla**, con la señal y la fecha prevista. Los canales con «Paga más tarde» (Ajustes › Canales de venta) entran así solos; LaTostadora ya viene marcada. **Cobradas todas** las da por cobradas de una vez.
 - **Fijos**: gastos que se repiten (alquiler, dominio, gestoría…). Se apuntan solos en Gastos el día que toca. Si se elimina uno ya apuntado, no vuelve. Si cambia el precio, solo afecta a los siguientes.
 - **Cuentas**: lo que ha puesto cada uno de su bolsillo, lo que ha cobrado y quién debe a quién. El reparto es al 50 % y se puede cambiar. Lo que paga la **Cuenta común** no entra. Para que un gasto cuente, tiene que decir quién lo pagó.
+
+### Tiendas
+
+El directorio de las tiendas físicas donde se venden vuestras cosas. **Nueva tienda** abre su ficha: solo hace falta el nombre.
+
+- **Resumen**: la foto del puesto, las piezas que hay, lo que os deben, el sitio libre, los avisos y los botones para llamar, escribir o llegar.
+- **Llevar**: elige productos y cantidades. En depósito cambian de sitio en Existencias, sin dejar de ser vuestros. Si no os quedaban suficientes, la app apunta las que faltan como recién hechas o recibidas. Después puedes copiar una nota de entrega.
+- **Han vendido**: escribe lo vendido o, si has contado el estante, lo que queda. La app resta la comisión y lo deja en las cuentas pendientes, o como cobrado.
+- **Nos piden**: un pedido con sus productos. Dice cuántos tenéis y cuántos faltan por hacer. **Entregar** lo lleva a la tienda, entero o por partes.
+- **Traer de vuelta**: las piezas vuelven a su sitio habitual o al que digas.
+- **Cuentas**: lo que os deben, lo cobrado y el alquiler del espacio.
+- **Estadísticas**: lo que más y lo que menos se vende, lo que lleva tiempo parado, mes a mes y por tipo de producto.
+- **Espacio y fotos**: cada balda, pared o perchero con sus medidas y lo que cabe. Las fotos van a Drive, en la carpeta «Tiendas».
+- **Ficha**: situación, acuerdo, comisión, contacto, horario, datos de factura, condiciones y notas.
+
+Hay tres formas de trabajar. **Depósito**: dejáis las piezas y os pagan lo que se vende menos la comisión. **Compra las piezas**: al llevarlas queda una venta sin cobrar, con el descuento de la ficha. **Pagamos el espacio**: lo vendido es vuestro y el alquiler cuenta como gasto.
+
+Arriba, **Pedidos** suma lo que piden todas, **Por cobrar** dice quién debe qué y **Comparar** las pone una al lado de otra. Todo sale de Existencias y Economía: lo que apuntas en un sitio aparece en el otro. Las opciones de las fichas se cambian en Ajustes › **Tiendas físicas**.
 
 ### Descargar escaneos
 
@@ -466,7 +484,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 50; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 52; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.13.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.
