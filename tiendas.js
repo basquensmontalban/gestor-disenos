@@ -161,7 +161,7 @@ function countSheet(oid, mode, { onDone } = {}) {
 const rowMoney = (r) => { const p = st.rowPrice(r); return p === null ? 'sin precio' : euro(p); };
 
 // ── Un pedido de la tienda ─────────────────────────────────
-function openOrder(id, onDone) {
+export function openOrder(id, onDone) {
   const upd = (patch) => st.ordersDb.update(id, patch);
   const setLine = (lid, patch) => upd({ lines: st.ordersDb.get(id).lines.map((l) => (l.id === lid ? { ...l, ...patch } : l)) });
   const s = openSheet('Pedido de la tienda', () => {

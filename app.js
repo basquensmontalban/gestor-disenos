@@ -12,6 +12,10 @@ import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './set
 import { renderNumbers } from './numbers.js';
 import { renderSuppliers } from './suppliers.js';
 import { renderOutlets } from './tiendas.js';
+import { renderCalendar } from './agenda.js';
+import { renderListas } from './listas.js';
+import { calAlert } from './calendar.js';
+import * as gc from './gcal.js';
 import { renderEconomy } from './economy.js';
 import { renderStock, stockAlerts } from './stock.js';
 import { renderWeb, refreshSite, siteOpen } from './web.js';
@@ -21,7 +25,7 @@ import { exportDue, exportSheet, snoozeExport } from './exporter.js';
 import { scanCount, initScans, resumeScans, startScans, pickScans, isScanImage } from './scans.js';
 import { $, h, icon, badge, field, toggle, select, toast, openSheet, sheets, closeAll, nav, isChanging, typingIn } from './ui.js';
 
-const TABS = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
+const TABS = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
 const tabOn = (t) => t === 'works' || t === 'set' || D.tabs?.[t] !== false;
 let tab = 'works';
 let query = '';
@@ -247,11 +251,11 @@ function renderWorks(main) {
 
 // ── Pestañas ───────────────────────────────────────────────
 // En el móvil no caben todas: se ven las cuatro primeras y el resto pasa a «Más».
-const TAB_ICONS = { works: 'grid', stock: 'box', tiendas: 'store', samples: 'shirt', sup: 'truck', nums: 'table', eco: 'euro', web: 'image', set: 'gear', more: 'more' };
+const TAB_ICONS = { works: 'grid', stock: 'box', tiendas: 'store', cal: 'calendar', listas: 'list', samples: 'shirt', sup: 'truck', nums: 'table', eco: 'euro', web: 'image', set: 'gear', more: 'more' };
 const narrow = matchMedia('(max-width: 639px)');
 const visibleTabs = () => [...tabOrder().filter(tabOn), 'set'];
 const foldedTabs = () => { const v = visibleTabs(); return narrow.matches && v.length > 5 ? v.slice(4) : []; };
-const tabAlerts = () => ({ stock: tabOn('stock') ? stockAlerts() : 0, tiendas: tabOn('tiendas') ? st.outletsAlert() : 0 });
+const tabAlerts = () => ({ stock: tabOn('stock') ? stockAlerts() : 0, tiendas: tabOn('tiendas') ? st.outletsAlert() : 0, cal: tabOn('cal') ? calAlert() : 0 });
 function drawTabs() {
   const fold = foldedTabs(), alerts = tabAlerts();
   document.querySelectorAll('.tab').forEach((b) => {
@@ -276,6 +280,8 @@ function render() {
   if (tab === 'works') renderWorks(main);
   else if (tab === 'stock') renderStock(main);
   else if (tab === 'tiendas') renderOutlets(main);
+  else if (tab === 'cal') renderCalendar(main);
+  else if (tab === 'listas') renderListas(main);
   else if (tab === 'samples') renderSamples(main);
   else if (tab === 'sup') renderSuppliers(main);
   else if (tab === 'nums') renderNumbers(main);
@@ -393,7 +399,7 @@ async function start() {
   if (res?.ok) localStorage.removeItem('silent_failed');
   else if (res?.error && /required/.test(res.error)) localStorage.setItem('silent_failed', String(Date.now()));
 
-  document.querySelectorAll('.tab').forEach((b) => { const t = b.dataset.tab; b.append(icon(TAB_ICONS[t]), TABS[t] || 'Más'); if (t === 'stock' || t === 'tiendas' || t === 'more') b.append(h('span', { class: 'count', hidden: true })); b.onclick = () => (t === 'more' ? moreTabs() : setTab(t)); });
+  document.querySelectorAll('.tab').forEach((b) => { const t = b.dataset.tab; b.append(icon(TAB_ICONS[t]), TABS[t] || 'Más'); if (t === 'stock' || t === 'tiendas' || t === 'cal' || t === 'more') b.append(h('span', { class: 'count', hidden: true })); b.onclick = () => (t === 'more' ? moreTabs() : setTab(t)); });
   $('#fabAdd').append(icon('plus'));
   $('#fabAdd').onclick = () => quickAdd();
   $('#fabCam').append(icon('camera'));
@@ -412,6 +418,8 @@ async function start() {
   g.onStatus(renderPill);
   // Otra ventana ha cambiado de cuenta: esta deja de guardar y se vuelve a abrir con los datos nuevos.
   addEventListener('storage', (e) => { if (e.key === 'account_switch') { st.freeze(); location.reload(); } });
+  g.hooks.synced = () => gc.later(400);
+  gc.onState(() => { if (tab === 'cal' || tab === 'set') rerender(); });
   g.hooks.askOwner = askOwner;
   g.hooks.otherSilent = (mine, other) => toast(`Google ha entrado con ${other.email}, pero estos datos son de ${mine?.email || 'otra cuenta'}. No se ha mezclado nada: toca «Conectar».`, { ms: 12000 });
   const sw = JSON.parse(sessionStorage.getItem('account_switched') || 'null');

@@ -386,6 +386,7 @@ export function openKind(typeId, code, onClose) {
       h('button', { class: 'row srow', onclick: () => baseSheet(typeId, code, () => s.refresh()) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Valores de partida'), h('div', { class: 'row-sub' }, nBase ? `${nBase} puestos` : 'Ninguno: precio, proveedor, calidad…')), icon('chevron')),
       h('details', { class: 'hint', style: 'margin:8px 0' }, h('summary', {}, 'Qué se copia de uno a otro, además de sus casillas'), st.COPIED.map(([id, t]) => toggle(t, !k.single.includes(id), null, (on) => single(id, on)))),
       toggle('Pedir una muestra antes de venderlo', k.sample, 'Es el primer paso que propone la app; siempre se puede saltar', (on) => { st.putKind(typeId, code, { sample: on }); again(); }),
+      field('Días que tarda en estar listo', (() => { const i = inp({ type: 'text', inputmode: 'numeric', value: k.days || '', placeholder: 'Sin decir' }); i.addEventListener('change', () => { const n = Math.round(+i.value.replace(',', '.') || 0); st.putKind(typeId, code, { days: n > 0 ? n : null }); again(); }); return i; })(), 'Hacerlo vosotros o recibirlo. El Calendario avisa de cuándo empezar los encargos y los pedidos de tiendas'),
 
       h('h3', {}, 'En qué cambia (variantes)'),
       kindAxesBlock(k, (patch) => { st.putKind(typeId, code, patch); again(); }),

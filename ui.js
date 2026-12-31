@@ -49,6 +49,9 @@ const ICONS = {
   euro: SVG('<path d="M18.5 6.5A7 7 0 1 0 18.5 17.5"/><path d="M3.5 10.2h10M3.5 13.8h9"/>'),
   truck: SVG('<path d="M1.5 5.5h13v11h-13z"/><path d="M14.5 9.5h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'),
   store: SVG('<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/>'),
+  grip: SVG('<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01"/>', 3),
+  list: SVG('<path d="M9 6h11M12 12h8M12 18h8M4 6h.01M7 12h.01M7 18h.01"/>', 2.2),
+  calendar: SVG('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   phone: SVG('<path d="M21 16.5v3a2 2 0 0 1-2.2 2A18 18 0 0 1 2.5 5.2 2 2 0 0 1 4.5 3h3a1.5 1.5 0 0 1 1.5 1.3l.5 3-2 2a14 14 0 0 0 6.7 6.7l2-2 3 .5a1.5 1.5 0 0 1 1.3 1.5z"/>'),
   filter: SVG('<path d="M3 5h18l-7 8v6l-4-2v-4z"/>'),
   inbox: SVG('<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13l3.5 7v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>'),
@@ -240,6 +243,8 @@ export function confirmSheet(title, text, { ok = 'Aceptar', danger = false } = {
 }
 
 // Grupo de botones para elegir uno (o varios con multi). options: [[valor, texto]] o [valor].
+// Letra blanca, salvo en los colores muy claros.
+const inkOn = (c) => { const m = /^#(..)(..)(..)$/.exec(c); return m && parseInt(m[1], 16) * 0.3 + parseInt(m[2], 16) * 0.59 + parseInt(m[3], 16) * 0.11 > 170 ? '#231f1a' : '#fff'; };
 export function chips(options, value, onChange, { multi = false, allowNone = true } = {}) {
   const box = h('div', { class: 'chipset' });
   let cur = multi ? [...(value || [])] : value;
@@ -248,7 +253,7 @@ export function chips(options, value, onChange, { multi = false, allowNone = tru
     const on = multi ? cur.includes(v) : cur === v;
     if (o.off && !on) return null;   // opción oculta en Ajustes: solo se ve donde ya estaba puesta
     return h('button', {
-      type: 'button', class: 'chip' + (on ? ' on' : ''), style: color && on ? `background:${color};border-color:${color};color:#fff` : color ? `border-color:${color}` : null,
+      type: 'button', class: 'chip' + (on ? ' on' : ''), style: color && on ? `background:${color};border-color:${color};color:${inkOn(color)}` : color ? `border-color:${color}` : null,
       onclick: () => {
         if (multi) cur = on ? cur.filter((x) => x !== v) : [...cur, v];
         else cur = on && allowNone ? '' : v;

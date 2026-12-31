@@ -16,15 +16,16 @@ export const DEFAULTS = {
   lastOrigin: 'Digital',
   open: { productos: true, general: true, tipo: false, fotos: true, archivos: false, calle: true, textos: false, notas: false, p_datos: true, p_var: true, p_fotos: true, p_precio: true, p_muestras: true, p_venta: false, p_stock: true, p_mas: false },
   showProgress: true,         // indicador «7/15 campos»
-  tabs: { samples: true, sup: true, stock: true, nums: true, eco: true, web: true, tiendas: true },   // pestañas que se ven (Diseños y Ajustes siempre)
+  tabs: { samples: true, sup: true, stock: true, nums: true, eco: true, web: true, tiendas: true, cal: true, listas: true },   // pestañas que se ven (Diseños y Ajustes siempre)
   tabOrder: [],               // orden de las pestañas (vacío = el de fábrica; Ajustes va siempre al final)
+  planOpen: true,             // los pasos para abrir la tienda, al final de Listas, desplegados
   askButton: true,            // botón «＋1» de la calle en las tarjetas de la galería
   exportSnooze: 0,            // hasta cuándo no recordar la copia completa fuera de Google
   scanKeep: true,             // fichas de escaneos: guardar también el original a tamaño completo
 };
 
 export let D = null;
-const TAB_IDS = ['works', 'stock', 'eco', 'tiendas', 'samples', 'sup', 'nums', 'web'];
+const TAB_IDS = ['works', 'stock', 'eco', 'cal', 'listas', 'tiendas', 'samples', 'sup', 'nums', 'web'];
 export const tabOrder = () => { const o = (D?.tabOrder || []).filter((x) => TAB_IDS.includes(x)); return [...o, ...TAB_IDS.filter((x) => !o.includes(x))]; };
 const listeners = new Set();
 export const onDeviceChange = (fn) => listeners.add(fn);

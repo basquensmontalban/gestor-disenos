@@ -11,6 +11,11 @@ import { salesCsv, expensesCsv, settlesText, fixedText } from './economy.js';
 import { stockCsv, movesCsv, materialsCsv } from './stock.js';
 import { suppliersCsv } from './suppliers.js';
 import { outletsCsv, outletRowsCsv, ordersCsv } from './tiendas.js';
+import { calendarCsv } from './agenda.js';
+import { jobsCsv } from './encargos.js';
+import { listsText } from './listas.js';
+import { allItems, itemPhotos } from './todo.js';
+import { allJobs, jobPhotos } from './jobs.js';
 import { DESTS, SELL, METHODS } from './types.js';
 import { fmtSize } from './media.js';
 import { h, icon, field, inp, toggle, select, toast, openSheet, download, fmtDateTime, nav } from './ui.js';
@@ -57,6 +62,8 @@ function filesFor({ printFiles }) {
   for (const e of st.inbox()) for (const f of st.inboxPhotos(e.id)) out.push({ f, path: `Diseños/_Por ordenar/${safe(f.dname || f.orig || f.id)}` });
   for (const f of st.webPhotos()) out.push({ f, path: `Web/${safe(f.dname || f.webSlot + '.jpg')}` });
   for (const x of st.allExpenses()) for (const f of st.receiptsOf(x.id)) out.push({ f, path: `Gastos/${safe(f.dname || `${x.date}_${f.id}.jpg`)}` });
+  for (const x of allItems()) for (const f of itemPhotos(x.id)) if (!f.workId) out.push({ f, path: `Listas/${safe(f.dname || `${f.id}.jpg`)}` });
+  for (const j of allJobs()) for (const f of jobPhotos(j.id)) out.push({ f, path: `Encargos/${safe(f.dname || `${f.id}.jpg`)}` });
   for (const o of st.allOutlets()) for (const f of st.outletPhotos(o.id)) out.push({ f, path: `Tiendas/${safe(o.name || 'Sin nombre')}/${safe(f.dname || `${f.id}.jpg`)}` });
   return out;
 }
@@ -113,7 +120,8 @@ export function exportSheet() {
       await zip.add(`${root}/datos/ventas.csv`, salesCsv());
       await zip.add(`${root}/datos/gastos.csv`, expensesCsv());
       await zip.add(`${root}/datos/proveedores.csv`, suppliersCsv());
-      for (const [n, f] of [['existencias', stockCsv], ['historial-existencias', movesCsv], ['materiales', materialsCsv], ['gastos-fijos', fixedText], ['pagos-entre-vosotros', settlesText], ['tiendas-fisicas', outletsCsv], ['tiendas-fisicas-productos', outletRowsCsv], ['tiendas-fisicas-pedidos', ordersCsv]]) await zip.add(`${root}/datos/${n}.csv`, f());
+      await zip.add(`${root}/datos/listas.txt`, listsText());
+      for (const [n, f] of [['existencias', stockCsv], ['historial-existencias', movesCsv], ['materiales', materialsCsv], ['gastos-fijos', fixedText], ['pagos-entre-vosotros', settlesText], ['tiendas-fisicas', outletsCsv], ['tiendas-fisicas-productos', outletRowsCsv], ['tiendas-fisicas-pedidos', ordersCsv], ['calendario', calendarCsv], ['encargos', jobsCsv]]) await zip.add(`${root}/datos/${n}.csv`, f());
       for (const t of st.types().filter((x) => st.S.types[x.id] && !st.S.types[x.id].del)) {
         const { packOf } = await import('./packs.js');
         await zip.add(`${root}/datos/tipos/${t.id}.json`, JSON.stringify(packOf(t), null, 1));
@@ -145,6 +153,9 @@ export function exportSheet() {
         'datos/historial-existencias.csv  Todas las entradas y salidas.',
         'datos/materiales.csv   Los materiales y lo que toca comprar.',
         'datos/gastos-fijos.csv y pagos-entre-vosotros.csv  Gastos que se repiten y pagos entre los dos.',
+        'datos/tiendas-fisicas*.csv  Las tiendas donde vendéis, lo que hay en cada una y sus pedidos.',
+        'datos/calendario.csv y encargos.csv  Las fechas y los encargos a medida.',
+        'datos/listas.txt       Las listas, con sus niveles.',
         'datos/tipos/           Los tipos importados o cambiados, como paquetes.',
         'Web/                   Las fotos de la web. Sus textos están en gestor.json.',
         'Gastos/                Las fotos de los tiques y facturas.',

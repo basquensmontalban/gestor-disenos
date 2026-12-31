@@ -20,7 +20,8 @@ export function redirectUri() {
 }
 
 // change: elegir otra cuenta. Si no, se propone siempre la de los datos de este aparato.
-export function login({ silent = false, change = false } = {}) {
+// Al reconectar en silencio solo se pide lo básico: Google añade por su cuenta los permisos ya dados (include_granted_scopes).
+export function login({ silent = false, change = false, calendar = !!st.S.settings.gcal?.on } = {}) {
   const state = st.uid();
   localStorage.setItem('login_silent', silent ? '1' : '0');
   localStorage.setItem('oauth_state', state);
@@ -28,7 +29,7 @@ export function login({ silent = false, change = false } = {}) {
     client_id: CONFIG.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(),
     response_type: 'token',
-    scope: CONFIG.SCOPES.join(' '),
+    scope: [...CONFIG.SCOPES, ...(calendar && !silent ? ['https://www.googleapis.com/auth/calendar.app.created'] : [])].join(' '),
     include_granted_scopes: 'true',
     state,
   });
@@ -48,7 +49,7 @@ export function handleRedirect() {
   if (h.get('state') !== localStorage.getItem('oauth_state')) return { error: 'state' };
   localStorage.removeItem('oauth_state');
   if (h.get('error')) return { error: h.get('error') };
-  const tok = { t: h.get('access_token'), exp: Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000 };
+  const tok = { t: h.get('access_token'), exp: Date.now() + ((+h.get('expires_in') || 3600) - 60) * 1000, sc: h.get('scope') || '' };
   localStorage.setItem('gtoken', JSON.stringify(tok));
   localStorage.setItem('ever_connected', '1');
   return { ok: true };
@@ -61,6 +62,7 @@ export function token() {
   } catch {}
   return null;
 }
+export const hasScope = (s) => { try { return String(JSON.parse(localStorage.getItem('gtoken'))?.sc || '').split(' ').includes(s); } catch { return false; } };
 export const everConnected = () => localStorage.getItem('ever_connected') === '1';
 
 export function logout() {
@@ -87,7 +89,7 @@ export async function api(url, opts, how) {
 // Antes de leer o escribir nada en Drive se comprueba que la cuenta es la de los datos de este aparato.
 let verified = null;
 let checking = null;
-export const hooks = { askOwner: null, otherSilent: null };   // preguntas y avisos (los pone app.js)
+export const hooks = { askOwner: null, otherSilent: null, synced: null };   // preguntas y avisos (los pone app.js)
 function ensureAccount() {
   const t = token();
   if (t && t === verified) return Promise.resolve();
@@ -247,6 +249,8 @@ const ext = (name, fallback = '') => { const m = String(name || '').match(/\.([a
 function driveName(f, w) {
   if (f.webSlot) return `web_${slug(f.webSlot)}_${f.id}.jpg`;
   if (f.ecoId) { const x = st.getExpense(f.ecoId); return [x?.date, slug(x?.concept || 'gasto'), f.id].filter(Boolean).join('_') + '.jpg'; }
+  if (f.itemId && !w) return ['lista', slug(st.S.listItems?.[f.itemId]?.text || '').slice(0, 40), f.id].filter(Boolean).join('_') + '.jpg';
+  if (f.jobId) { const j = st.S.jobs?.[f.jobId]; return ['encargo', slug(j?.title || j?.client || ''), f.id].filter(Boolean).join('_') + '.jpg'; }
   if (f.outletId) return ['tienda', slug(st.getOutlet(f.outletId)?.name || ''), st.ymd(new Date(f.c || Date.now())), f.id].filter(Boolean).join('_') + '.jpg';
   if (!w) return `captura-${f.id}.${ext(f.orig, 'jpg')}`;
   if (!st.S.settings.rename) return clean(f.orig) || `${f.kind === 'photo' ? 'foto' : 'archivo'}-${f.id}.${ext(f.orig, 'jpg')}`;
@@ -310,12 +314,12 @@ async function syncFiles(root) {
   let inboxFolder = null;
   let webFolder = null;
   let ecoFolder = null;
-  let outFolder = null;
+  let outFolder = null, jobFolder = null, listFolder = null;
   for (const f of files) {
     const w = f.workId ? st.getWork(f.workId) : null;
     if (f.workId && !w?.folderId) continue;
     try {
-      const parent = f.webSlot ? (webFolder = webFolder || await subFolder('Web', root)) : f.ecoId ? (ecoFolder = ecoFolder || await subFolder('Gastos', root)) : f.outletId ? (outFolder = outFolder || await subFolder('Tiendas', root)) : w ? w.folderId : (inboxFolder = inboxFolder || await subFolder('_Por ordenar', dis));
+      const parent = f.webSlot ? (webFolder = webFolder || await subFolder('Web', root)) : f.ecoId ? (ecoFolder = ecoFolder || await subFolder('Gastos', root))  : f.itemId && !w ? (listFolder = listFolder || await subFolder('Listas', root)) : f.jobId ? (jobFolder = jobFolder || await subFolder('Encargos', root)) : f.outletId ? (outFolder = outFolder || await subFolder('Tiendas', root)) : w ? w.folderId : (inboxFolder = inboxFolder || await subFolder('_Por ordenar', dis));
       if (!f.driveId) {
         const blob = await blobGet('p:' + f.id);
         if (!blob) continue;                       // lo tiene pendiente el otro aparato
@@ -461,6 +465,7 @@ async function doSync() {
       m.lastSync = Date.now();
       await st.saveMeta();
       setStatus('ok');
+      hooks.synced?.();
       return;
     }
 
@@ -557,6 +562,7 @@ async function doSync() {
     st.commit({ local: false });
     await st.saveMeta();
     setStatus('ok');
+    hooks.synced?.();
   } catch (e) {
     console.warn('sync', e);
     // Si no se llegó a subir, los cambios siguen pendientes (y no se muestra «Al día»).

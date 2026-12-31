@@ -291,7 +291,7 @@ export function splitOf() {
 export function accounts() {
   const ppl = st.people(), split = splitOf();
   const row = Object.fromEntries(ppl.map((p) => [p.id, { id: p.id, name: p.name, color: p.color, paid: 0, got: 0, gave: 0, received: 0 }]));
-  const bills = [...st.allExpenses(), ...st.paidSamples().map((x) => ({ amount: x.cost, paidBy: x.paidBy, sample: x }))];
+  const bills = [...st.allExpenses().filter((x) => !x.owed), ...st.paidSamples().map((x) => ({ amount: x.cost, paidBy: x.paidBy, sample: x }))];
   for (const x of bills) if (row[x.paidBy]) row[x.paidBy].paid += +x.amount || 0;
   for (const x of st.allSales()) if (row[x.paidTo]) row[x.paidTo].got += x.owed ? +x.got || 0 : moneyIn(x);
   for (const s of allSettles()) {

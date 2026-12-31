@@ -1,9 +1,9 @@
 // Service worker: guarda la app en el aparato para que abra sin conexión.
 // Al publicar cambios, sube el número de versión para forzar la actualización.
-const VERSION = 'gd-v0.20.0';
+const VERSION = 'gd-v0.25.0';
 const SHELL = [
   './', './index.html', './app.js', './store.js', './kinds.js', './db.js', './google.js', './config.js', './ui.js', './device.js', './types.js',
-  './media.js', './checks.js', './tiff.js', './files.js', './work.js', './products.js', './phases.js', './options.js', './outlets.js', './tiendas.js', './variants.js', './capture.js', './samples.js', './street.js', './numbers.js', './economy.js', './money.js', './ledger.js', './stock.js', './scale.js', './suppliers.js', './menus.js', './lists.js', './settings.js', './packs.js', './importer.js', './exporter.js', './shop.js', './scans.js', './web.js', './site-pages.js', './papel.png', './zip.js', './backup.js', './merge3.js', './version.js',
+  './media.js', './checks.js', './tiff.js', './files.js', './work.js', './products.js', './phases.js', './options.js', './outlets.js', './tiendas.js', './calendar.js', './gcal.js', './agenda.js', './jobs.js', './plan.js', './todo.js', './drag.js', './listas.js', './apertura.js', './pasos.js', './encargos.js', './variants.js', './capture.js', './samples.js', './street.js', './numbers.js', './economy.js', './money.js', './ledger.js', './stock.js', './scale.js', './suppliers.js', './menus.js', './lists.js', './settings.js', './packs.js', './importer.js', './exporter.js', './shop.js', './scans.js', './web.js', './site-pages.js', './papel.png', './zip.js', './backup.js', './merge3.js', './version.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
 ];
 const LIB_HOST = 'cdn.jsdelivr.net';

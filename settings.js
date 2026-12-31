@@ -12,6 +12,8 @@ import { previewPack, editType, PACK_KIND } from './packs.js';
 import { reviewImport, WORKS_KIND, reviewSuppliers, SUPPLIERS_KIND } from './importer.js';
 import { menusPage, openMenu } from './lists.js';
 import { menu } from './menus.js';
+import { calendarPage, calendarSub } from './agenda.js';
+import { listasSettings, secNames } from './listas.js';
 import { exportSheet, catalogSheet, exportInfo } from './exporter.js';
 import { shopSheet, shopVariants, shopState } from './shop.js';
 import { createBackup, listBackupFolder, readJSONFile, unwrap, wrap, REASONS } from './backup.js';
@@ -21,7 +23,7 @@ const card = (title, ...kids) => h('div', { class: 'card' }, title ? h('h3', {},
 // Las páginas de Ajustes. «status» es lo que se ve en el índice sin entrar.
 const PAGES = () => {
   const S = st.S.settings, ppl = st.people(), n = st.trashedWorks().length + st.trashedFiles().length;
-  const on = ['stock', 'tiendas', 'samples', 'sup', 'nums', 'eco', 'web'].filter((t) => D.tabs?.[t] !== false).length;
+  const on = ['stock', 'tiendas', 'samples', 'sup', 'nums', 'eco', 'cal', 'listas', 'web'].filter((t) => D.tabs?.[t] !== false).length;
   const err = g.sync.error || st.meta.fileError || st.meta.backupError;
   return [
     ['Datos y cuenta', [
@@ -34,6 +36,7 @@ const PAGES = () => {
       ['pestanas', 'grid', 'Pestañas', `${on + 2} a la vista`]]],
     ['Vuestros datos', [
       ['menus', 'filter', 'Menús y listas', 'Opciones, etiquetas, temáticas, categorías…'],
+      ['listas', 'list', 'Listas', secNames()],
       ['productos', 'grid', 'Productos', 'Casillas, proveedores y datos de partida de cada uno'],
       ['tipos', 'palette', 'Tipos de obra', st.types().map((t) => t.short || t.name).join(', ')],
       ['personas', 'star', 'Personas', ppl.map((p) => p.name).join(' y ') || 'Nadie todavía']]],
@@ -42,6 +45,7 @@ const PAGES = () => {
       ['canales', 'euro', 'Canales de venta', (S.channels || []).join(', ')],
       ['existencias', 'box', 'Existencias', `Avisa cuando quedan ${S.lowStock ?? 2} o menos`],
       ['fisicas', 'store', 'Tiendas físicas', S.outletStale === 0 ? 'Sin avisos de piezas paradas' : `Avisa a los ${st.outletStale()} días sin vender`],
+      ['calendario', 'calendar', 'Calendario', ...calendarSub()],
       ['tienda', 'link', 'Tienda online', 'Enviar productos y traer ventas']]],
     ['Archivos', [
       ['fotos', 'image', 'Fotos y archivos', `${S.photoMax} px, ${S.rename ? 'se renombran' : 'sin renombrar'}`],
@@ -106,7 +110,7 @@ export function renderSettings(main) {
 }
 
 // Pestañas de abajo: cuáles se ven y en qué orden (de este aparato).
-const TAB_NAMES = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
+const TAB_NAMES = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
 function tabRows() {
   const o = tabOrder();
   const move = (i, d) => { const l = [...o]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); setDevice({ tabOrder: l }); nav.applyChrome(); };
@@ -281,6 +285,9 @@ function pageOf(id) {
       sSel('Piezas paradas', [[0, 'No avisar'], [30, 'Un mes sin venderse'], [60, 'Dos meses sin venderse'], [90, 'Tres meses sin venderse'], [180, 'Seis meses sin venderse']], 'outletStale', 'Cuándo se señala un producto que lleva tiempo en una tienda y no se vende.'),
       ['outStates', 'outDeals', 'outKinds', 'outSpaces', 'outExtra'].map((k) => h('button', { class: 'row srow', onclick: () => openMenu(k) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, menu(k).title), h('div', { class: 'row-sub' }, menu(k).list.filter((x) => !x.off).map((x) => x[1]).join(', ') || 'ninguno')), icon('chevron'))),
     ),
+
+    calendario: () => calendarPage(),
+    listas: () => card('', listasSettings()),
 
     comprobaciones: () => card('',
       h('p', { class: 'muted' }, 'Para los archivos de impresión (los marcados «clara» u «oscura») y los escaneos. Informan, pero nunca impiden subir un archivo.'),
@@ -558,7 +565,7 @@ function trashSheet() {
       ws.length ? h('h3', {}, 'Obras') : null,
       ws.map((w) => row(`${w.code || '—'} · ${st.workTitle(w)}`, 'Eliminada el ' + fmtDateTime(w.trashed), () => st.restoreWork(w.id), () => st.purgeWork(w.id))),
       fs.length ? h('h3', {}, 'Fotos y archivos') : null,
-      fs.map((f) => row(f.dname || f.orig || 'archivo', `${st.getWork(f.workId)?.code || (f.webSlot ? 'web' : f.ecoId ? 'foto de un gasto' : f.outletId ? 'foto de una tienda' : 'sin obra')} · eliminado el ${fmtDateTime(f.trashed)}`, () => st.restoreFile(f.id), () => st.purgeFile(f.id))),
+      fs.map((f) => row(f.dname || f.orig || 'archivo', `${st.getWork(f.workId)?.code || (f.webSlot ? 'web' : f.ecoId ? 'foto de un gasto' : f.outletId ? 'foto de una tienda' : f.jobId ? 'foto de un encargo' : f.itemId ? 'foto de una lista' : 'sin obra')} · eliminado el ${fmtDateTime(f.trashed)}`, () => st.restoreFile(f.id), () => st.purgeFile(f.id))),
       h('button', { class: 'btn block danger', onclick: async () => {
         if (!(await confirmSheet('¿Vaciar la papelera?', 'Todo lo que hay en ella desaparece de la app y pasa a la papelera de Drive.', { ok: 'Vaciar', danger: true }))) return;
         ws.forEach((w) => st.purgeWork(w.id));

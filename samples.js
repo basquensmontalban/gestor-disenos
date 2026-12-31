@@ -1,5 +1,6 @@
 // Muestras: la prueba física de una variante. Ficha de una muestra y pestaña «Muestras» con todas.
 import * as st from './store.js';
+import { sampleEta } from './plan.js';
 import { addPhotos, thumbImg, openPhoto } from './files.js';
 import { pickWork } from './capture.js';
 import { FITS, VS } from './types.js';
@@ -73,6 +74,7 @@ export function openSample(id, onChange) {
         field('Fecha de pedido', date('ordered')),
         field('Fecha de recepción', x.received ? date('received') : h('button', { class: 'btn', onclick: () => upd({ received: st.ymd() }, true) }, 'Ha llegado hoy'))),
       !x.received ? h('p', { class: 'hint', style: 'margin-top:-4px' }, 'Si llegó otro día, toca el botón y cambia la fecha.') : null,
+      !x.received ? field('Llegada prevista', (() => { const i = inp({ type: 'date', value: x.eta || '' }); i.addEventListener('change', () => upd({ eta: i.value })); return i; })(), !x.eta && sampleEta(x) ? `Vacía: el ${fmtDay(sampleEta(x).date)}, por lo que suele tardar` : 'Sale en el Calendario') : null,
       days !== null ? h('p', { class: 'muted', style: 'margin-top:-4px' }, `Tardó ${days} día${days === 1 ? '' : 's'} en llegar.`) : null,
       h('div', { class: 'grid2' },
         field('Proveedor', suggestInput(x.supplier, suppliers, (val) => upd({ supplier: val }))),

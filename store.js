@@ -17,7 +17,7 @@ import { asCombo, comboLabel, eachCombo, hasOpts, mirror } from './options.js';
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders', 'events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
 export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'notes'];
 
@@ -183,6 +183,9 @@ export function replaceAll(data) {
     for (const k of ['outlets', 'outOrders']) fresh[k] = clone(S[k] || {});
     for (const f of Object.values(S.files || {})) if (f.outletId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
   }
+  if (!data.jobs) for (const f of Object.values(S.files || {})) if (f.jobId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
+  if (!data.listItems) for (const f of Object.values(S.files || {})) if (f.itemId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
+  for (const k of ['events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps']) if (!data[k]) fresh[k] = clone(S[k] || {});   // y con el calendario
   // Una copia anterior al historial de existencias: empieza de nuevo con las cantidades de la copia; lo demás se conserva.
   if (!data.moves) {
     for (const k of ['materials', 'fixed', 'settles']) fresh[k] = clone(S[k] || {});
@@ -197,7 +200,8 @@ export function replaceAll(data) {
   const counters = { ...(fresh.counters || {}) };
   for (const [k, n] of Object.entries(S.counters || {})) counters[k] = Math.max(counters[k] || 0, n);
   fresh.counters = counters;
-  fresh.settings = { ...DEFAULT_SETTINGS, ...(fresh.settings || {}), u: t };
+  // La conexión con Google Calendar es la de ahora: si volviera la de la copia, se crearía otro calendario.
+  fresh.settings = { ...DEFAULT_SETTINGS, ...(fresh.settings || {}), gcal: S.settings.gcal, u: t };
   fresh.backupInfo = S.backupInfo;
   S = fresh;
   ensure();
@@ -441,7 +445,7 @@ export const WORK_LABELS = {
   name: 'Nombre', type: 'Tipo', code: 'Código', authors: 'Autor', owners: 'Encargado', state: 'Estado', dest: 'Destino',
   sell: 'Tienda o personal', date: 'Fecha de creación', themes: 'Temática', styles: 'Estilo', collection: 'Colección',
   tags: 'Etiquetas', review: 'Revisar', descInt: 'Descripción interna', descEs: 'Descripción para la venta (castellano)',
-  descCa: 'Descripción para la venta (catalán)', cover: 'Foto principal', next: 'Próximo paso', notes: 'Notas',
+  descCa: 'Descripción para la venta (catalán)', cover: 'Foto principal', next: 'Próximo paso', nextAt: 'Fecha del próximo paso', notes: 'Notas',
   rights: 'Derechos cedidos', trashed: 'Papelera', imported: 'Pendiente de revisar (importada)',
 };
 
@@ -838,7 +842,7 @@ export function purgeFile(id) {
 // Una muestra es una prueba física de una variante (una camiseta pedida al proveedor, una placa de esmalte…):
 // cuándo se pidió y llegó, cuánto costó, cómo salió, cómo aguanta los lavados y qué se decide.
 export const SAMPLE_LABELS = {
-  ordered: 'Fecha de pedido', received: 'Fecha de recepción', supplier: 'Proveedor', garment: 'Prenda', prod: 'Producción',
+  ordered: 'Fecha de pedido', eta: 'Llegada prevista', received: 'Fecha de recepción', supplier: 'Proveedor', garment: 'Prenda', prod: 'Producción',
   color: 'Color', size: 'Talla', cost: 'Coste con envío', print: 'Impresión al recibir', wash5: 'Tras 5 lavados',
   wash10: 'Tras 10 lavados', fit: 'Tallaje', vsRef: 'Frente a la serigrafía', decision: 'Decisión', notes: 'Notas',
 };
@@ -1035,7 +1039,10 @@ export function manualTwin(variantId, date, used = new Set()) {
   return allSales().find((x) => x.variantId === variantId && !x.order && !used.has(x.id) && (!x.channel || x.channel === shopChannel()) && Math.abs(Date.parse(x.date) - d) <= 10 * 864e5) || null;
 }
 
-const blankExpense = () => ({ date: ymd(), concept: '', cat: '', supplier: '', amount: null, vat: null, paidBy: actor || '', notes: '' });
+const blankExpense = () => ({ date: ymd(), concept: '', cat: '', supplier: '', amount: null, vat: null, paidBy: actor || '', notes: '', owed: false, payAt: '', paidAt: '' });
+// Gastos que ya se deben y aún no se han pagado. Cuentan como gasto desde su fecha; en las cuentas entre los dos, al pagarlos.
+export const owedExpenses = () => allExpenses().filter((x) => x.owed).sort((a, b) => String(a.payAt || '9999').localeCompare(String(b.payAt || '9999')));
+export function payExpense(id) { const was = clone(getExpense(id)); updateExpense(id, { owed: false, paidAt: ymd() }); return () => updateExpense(id, { owed: true, paidAt: was.paidAt || '' }); }
 export function addExpense(data = {}) {
   const t = now();
   const x = { id: uid(), c: t, u: t, by: actor, ...blankExpense(), ...data };

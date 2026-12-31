@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.20.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.25.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 50 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
+8. Espera a que termine la barra de subida. Deben aparecer 63 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -48,7 +48,7 @@ Hazlo con la **cuenta de Google conjunta**, la misma del inventario.
 8. Pulsa **Guardar** (abajo).
 9. Sin salir de esa página, **copia el ID de cliente** (arriba a la derecha; termina en `.apps.googleusercontent.com`). Lo necesitas en el paso 3.
 
-No hace falta activar nada más: la API de Google Drive ya está habilitada y la cuenta conjunta ya es usuaria de prueba.
+No hace falta activar nada más para empezar (el calendario pide un paso aparte, está en su apartado): la API de Google Drive ya está habilitada y la cuenta conjunta ya es usuaria de prueba.
 Google puede tardar unos minutos en aplicar el cambio.
 
 ### Paso 3 · Poner el ID en la app
@@ -194,7 +194,7 @@ Cada imagen de una ilustración lleva su fase: Lápiz, Línea, Acuarela, Foto co
 Tabla con todos los productos: precio, costes, margen por canal y escalabilidad. Se ordena tocando las cabeceras.
 El botón de descarga guarda un CSV **interno** (lleva costes y márgenes: no es para subir a la tienda).
 
-Las pestañas **Existencias**, **Muestras**, **Proveedores**, **Números**, **Economía**, **Tiendas** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas). En el móvil se ven las cuatro primeras y las demás están en **Más**.
+Las pestañas **Existencias**, **Muestras**, **Proveedores**, **Números**, **Economía**, **Calendario**, **Listas**, **Tiendas** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas). En el móvil se ven las cuatro primeras y las demás están en **Más**.
 
 ### Existencias
 
@@ -230,6 +230,10 @@ Ventas, gastos y resultado, por año, trimestre o mes.
 
 **Resumen**: ingresos, gastos y resultado; gráfico mes a mes (tocad un mes para verlo solo); en qué se gasta, dónde y qué se vende más; IVA; el umbral de la tienda propia y lo vendido en cada plataforma. El botón de descarga guarda un CSV de lo que se está viendo. Es orientativo: no sustituye a la contabilidad.
 
+#### Gastos por pagar
+
+En un gasto, enciende **Falta pagarlo** y pon la fecha límite. Sale en el Calendario y arriba de Gastos hasta que pulses **Pagado**. En las cuentas entre los dos no cuenta hasta entonces.
+
 #### Por cobrar, gastos fijos y cuentas entre los dos
 
 - **Por cobrar**: ventas hechas cuyo dinero no ha llegado, por canal. En la ficha de la venta, **Falta cobrarla**, con la señal y la fecha prevista. Los canales con «Paga más tarde» (Ajustes › Canales de venta) entran así solos; LaTostadora ya viene marcada. **Cobradas todas** las da por cobradas de una vez.
@@ -253,6 +257,64 @@ El directorio de las tiendas físicas donde se venden vuestras cosas. **Nueva ti
 Hay tres formas de trabajar. **Depósito**: dejáis las piezas y os pagan lo que se vende menos la comisión. **Compra las piezas**: al llevarlas queda una venta sin cobrar, con el descuento de la ficha. **Pagamos el espacio**: lo vendido es vuestro y el alquiler cuenta como gasto.
 
 Arriba, **Pedidos** suma lo que piden todas, **Por cobrar** dice quién debe qué y **Comparar** las pone una al lado de otra. Todo sale de Existencias y Economía: lo que apuntas en un sitio aparece en el otro. Las opciones de las fichas se cambian en Ajustes › **Tiendas físicas**.
+
+### Calendario
+
+Todo lo que tiene fecha, en una **Agenda** por días o por **Mes**.
+
+- **Sale solo**: gastos fijos, cobros con fecha, pedidos de las tiendas, su próximo paso, el fin de su acuerdo y las reservas. Cada cosa tiene su botón para resolverla sin salir de ahí. Si la cambias de día, cambia también en su ficha.
+- **Reponer**: cuando de un producto se han vendido tres unidades o más en 90 días, la app calcula qué día conviene reponer, con lo que queda y lo que tarda en llegar (Ajustes › Productos o la ficha del proveedor). Es aproximado. **En marcha** lo cambia por el día en que debería llegar.
+- **Muestras y diseños**: las muestras pedidas salen el día que deberían llegar. El «Próximo paso» de un diseño sale si le pones fecha.
+- **Ferias**: elige con cuánto tiempo hay que empezar a prepararla y saldrá otro recordatorio.
+- **Campañas e impuestos**: apagados de inicio. Se encienden en Ajustes › Calendario. Los plazos de impuestos son orientativos.
+- **Nuevo evento**: basta con el título y el día. Puede tener hora, repetirse, durar varios días, llevar aviso y estar ligado a un diseño, una tienda o un proveedor. Con **Hay que hacerlo** sigue en «Atrasado» hasta que lo marques.
+- **Tipos, colores y avisos**: en Ajustes › Calendario.
+
+#### Encargos a medida
+
+En Calendario › **Encargos**: qué os han pedido, para quién, para cuándo, el precio y la señal. Lo demás (contacto, fotos, diseño) es opcional.
+
+- Al pulsar **Entregar** se convierte en una venta de Economía, cobrada del todo o con lo que falte por cobrar. La señal entra en Economía ese día.
+- **Días para hacerlo**: con la fecha de entrega, el calendario dice qué día hay que empezar. Lo que escribáis la primera vez vale para los siguientes del mismo tipo. También se cambia en Ajustes › Productos, y sirve para los pedidos de las tiendas cuando faltan piezas.
+
+#### Conectarlo con Google Calendar (una sola vez)
+
+1. Con la cuenta común, abre [Google Calendar en Google Cloud](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), comprueba que arriba está el proyecto `Inventario casa` y pulsa **Habilitar**.
+2. En la app, entra en **Ajustes › Calendario** y pulsa **Conectar**. Acepta el permiso nuevo.
+
+La app crea un calendario aparte, «Tienda», y no ve el resto de la agenda. Los avisos los da Google en los móviles que tengan puesta la cuenta común en Google Calendar. No se comparte con las cuentas personales.
+
+- Lo que escribas en «Tienda» desde Google llega a la app, y al revés.
+- Si en Google mueves algo que sale solo, la app pregunta antes de cambiar el original. Los gastos fijos vuelven a su día.
+- Si en Google borras algo que sale solo, deja de verse allí, pero sigue en la app.
+- Se pone al día cuando alguien abre la app con conexión.
+- En Ajustes › Calendario puedes quitar de Google los importes y los nombres de clientes.
+
+### Listas
+
+Apartados para apuntar lo que haga falta: tareas, ideas de productos, mejoras a productos, mejoras de la app y los que añadáis con **＋**. Cada uno tiene su descripción.
+
+- **Apuntar**: escribe y pulsa Intro, una cosa tras otra. Si pegas varias líneas, cada una es un elemento; las que tienen margen quedan dentro de la anterior.
+- **Niveles**: el **＋** de cada elemento añade dentro de él, sin límite.
+- **Ordenar**: arrastra los seis puntos. Hacia la derecha entra en el de arriba; hacia la izquierda sale. En **Ordenar** se ordena por nombre, fecha o importancia, y se arrastran los apartados.
+- **Al tocar un elemento**: importante, fecha, quién lo hace, enlaces, fotos y notas. Con fecha sale en el Calendario. Si se repite, al marcarlo pasa a la siguiente fecha y lo de dentro queda otra vez por hacer.
+- **Convertir en diseño**: crea el diseño con el nombre, las notas y las fotos.
+- **En la ficha de cada diseño**, el apartado «Listas» enseña lo que tiene enlazado y permite añadir más.
+- **Copiar** guarda como texto lo que está sin hacer.
+
+### Pasos para abrir la tienda
+
+Al final de Listas, el plan entero en partes que se pliegan. La flecha del título lo pliega todo.
+
+- **Ahora toca**: los tres primeros pasos sin hacer. Salen también en el Calendario, y en Google si está conectado.
+- **Al marcar uno como hecho** entra el siguiente que ya se pueda hacer, con fecha contada desde ese día. El resto se vuelve a repartir.
+- **Atrasar**: una, dos o cuatro semanas, tres meses u otro día. Todos los que dependen de él se mueven los mismos días. También pasa si lo cambias de día en el Calendario o lo mueves en Google y lo aceptas aquí.
+- Si un paso se pasa de fecha y nadie lo marca, los que dependen de él también se van alejando.
+- **Al tocar un paso**: qué incluye, notas, quién lo hace, para cuándo, cuánto se tarda y qué hace falta antes. Se pueden añadir pasos y quitar los que sobren.
+- **Recalcular fechas** reparte otra vez lo que falta, desde hoy.
+- Se quita del todo en Ajustes › Listas.
+
+Las duraciones son una estimación para dos o tres horas a la semana. Lo legal y los precios se consultaron el 30 de diciembre de 2026: confirmadlo con la gestoría.
 
 ### Descargar escaneos
 
@@ -484,7 +546,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 52; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 63; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.13.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.

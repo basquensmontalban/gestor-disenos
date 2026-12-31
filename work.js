@@ -1,4 +1,6 @@
 // Ficha de una obra: datos comunes, sus productos, campos del tipo, fotos, archivos, textos e historial.
+import { workListBlock } from './listas.js';
+import { itemsOfWork } from './todo.js';
 import * as st from './store.js';
 import * as g from './google.js';
 import { blobGet } from './db.js';
@@ -68,7 +70,7 @@ const workSig = (id) => {
   const w = st.getWork(id);
   if (!w) return '';
   const vs = st.variantsOf(id);
-  return sigOf(w, vs, vs.map((v) => st.samplesOf(v.id)), st.photosOf(id), st.attachmentsOf(id), st.alive(st.S.asks).filter((a) => a.workId === id), st.getType(w.type), st.people(), st.S.settings);
+  return sigOf(w, vs, vs.map((v) => st.samplesOf(v.id)), st.photosOf(id), st.attachmentsOf(id), st.alive(st.S.asks).filter((a) => a.workId === id), st.getType(w.type), st.people(), st.S.settings, itemsOfWork(id));
 };
 
 // ── Ficha ──────────────────────────────────────────────────
@@ -189,6 +191,8 @@ export function openWork(id) {
     });
     const next = inp({ value: w.next || '', placeholder: 'Lo siguiente que hay que hacer' });
     next.addEventListener('change', () => save({ next: next.value.trim() }));
+    const nextAt = inp({ type: 'date', value: w.nextAt || '', 'aria-label': 'Fecha del próximo paso' });
+    nextAt.addEventListener('change', () => save({ nextAt: nextAt.value }));
     const rev = w.review || { on: false, note: '' };
     const revNote = inp({ value: rev.note || '', placeholder: '¿Qué falta o qué hay que comprobar?' });
     revNote.addEventListener('change', () => save({ review: { on: true, note: revNote.value.trim() } }));
@@ -206,7 +210,7 @@ export function openWork(id) {
       field('Estilo', tagsInput(w.styles, st.suggestions('styles'), (v) => save({ styles: v }), 'Añadir estilo…')),
       field('Colección', suggestInput(w.collection, st.suggestions('collection'), (v) => save({ collection: v }), { placeholder: 'Opcional' })),
       field('Etiquetas', chips(st.S.settings.tags || [], w.tags || [], (v) => save({ tags: v }), { multi: true })),
-      field('Próximo paso', next),
+      h('div', { class: 'grid2' }, field('Próximo paso', next), field('Para cuándo', nextAt, 'Con fecha sale en el Calendario')),
       toggle('Revisar', !!rev.on, 'Falta algo o hay que comprobarlo', (on) => save({ review: on ? { on: true, note: rev.note || '' } : null }, true)),
       rev.on ? field('', revNote) : null,
       st.needsRights(w) ? toggle('Derechos cedidos', !!rights.ceded, 'Cesión por escrito al titular de la tienda', (on) => save({ rights: on ? { ceded: true, date: rights.date || '' } : { ceded: false, date: '' } }, true)) : null,
@@ -258,6 +262,8 @@ export function openWork(id) {
       field('Para la venta (catalán)', area('descCa')));
     const notas = section('notas', 'Notas', null, area('notes'));
     const nAsks = st.askCount(id);
+    const nList = itemsOfWork(id).filter((x) => !x.done).length;
+    const listas = section('listas', 'Listas', nList ? `${nList} por hacer` : 'mejoras y tareas', workListBlock(id, () => s.refresh(true)));
     const calle = section('calle', 'Calle', nAsks ? `${nAsks} pregunta${nAsks === 1 ? '' : 's'}` : 'quién pregunta por ella', streetSection(id, () => s.refresh(true)));
 
     const footer = h('div', { class: 'btn-row', style: 'margin:14px 0 6px' },
@@ -271,7 +277,7 @@ export function openWork(id) {
       } }, icon('trash'), 'Papelera'));
 
     setTimeout(fillHead, 0);
-    return [headEl, h('div', { class: 'ftitle' }, name), productos, fotos, general, tipo, archivos, calle, textos, notas, footer,
+    return [headEl, h('div', { class: 'ftitle' }, name), productos, fotos, general, tipo, archivos, listas, calle, textos, notas, footer,
       w.origin ? h('p', { class: 'hint' }, 'Importada de: ' + w.origin) : null,
       h('p', { class: 'hint' }, `Creada el ${fmtDateTime(w.c)}${st.person(w.by) ? ' por ' + st.person(w.by).name : ''}`)];
   }

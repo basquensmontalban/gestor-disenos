@@ -16,7 +16,7 @@ const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
 export const looksLikePhoto = (file) => /^(jpe?g|hei[cf]|webp)$/.test(extOf(file.name)) || /^image\/(jpeg|hei[cf]|webp)$/.test(file.type || '');
 
 // Fotos: se reducen, se convierten a JPG y se guardan en el aparato hasta que suben a Drive.
-export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null, webSlot = null, ecoId = null, phase = '', original = true, ids = false, variantId = null, val = '', outletId = null } = {}) {
+export async function addPhotos(files, { workId = null, inboxId = null, sampleId = null, webSlot = null, ecoId = null, phase = '', original = true, ids = false, variantId = null, val = '', outletId = null, jobId = null, itemId = null } = {}) {
   let ok = 0;
   const made = [];
   for (const file of files) {
@@ -26,7 +26,7 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
       const id = st.uid();
       await blobSet('t:' + id, p.thumb);
       await blobSet('p:' + id, p.full);
-      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '', ...(webSlot ? { webSlot } : {}), ...(variantId ? { variantId, val } : {}), ...(ecoId ? { ecoId } : {}), ...(outletId ? { outletId } : {}) });
+      st.addFile({ id, kind: 'photo', workId, inboxId, sampleId, orig: file.name || 'foto.jpg', mime: 'image/jpeg', size: p.full.size, w: p.w, h: p.h, tag: '', ...(webSlot ? { webSlot } : {}), ...(variantId ? { variantId, val } : {}), ...(ecoId ? { ecoId } : {}), ...(outletId ? { outletId } : {}), ...(jobId ? { jobId } : {}), ...(itemId ? { itemId } : {}) });
       ok++;
       made.push(id);
       if (phase) st.updateFile(id, { phase, phaseBy: 'user' });
@@ -149,7 +149,7 @@ export function openPhoto(fileId, { onChange } = {}) {
     h('button', { class: 'btn small', onclick: () => downloadFull(f) }, icon('download'), scanFor(f) ? 'Esta foto' : 'Descargar'),
     usesPhases(w) && !f.sampleId && !pv ? select([['', 'Sin fase'], ...phases()], f.phase || '', { class: 'btn small', style: 'width:auto', 'aria-label': 'Fase', onchange: (e) => { const p = { phase: e.target.value, phaseBy: 'user' }; st.updateFile(f.id, p); const x = scanFor(f); if (x) st.updateFile(x.id, p); } }) : null,
     f.outletId && st.getOutlet(f.outletId) ? h('button', { class: 'btn small', disabled: st.outletPhotos(f.outletId)[0]?.id === f.id, onclick: () => { st.updateOutlet(f.outletId, { cover: f.id }); toast('Será la primera'); fill(); } }, icon('star'), 'La primera') : null,
-    f.ecoId || f.outletId || pv ? null : select(PHOTO_TAGS, f.tag || '', { class: 'btn small', style: 'width:auto', onchange: (e) => st.updateFile(f.id, { tag: e.target.value }) }),
+    f.ecoId || f.outletId || f.jobId || (f.itemId && !w) || pv ? null : select(PHOTO_TAGS, f.tag || '', { class: 'btn small', style: 'width:auto', onchange: (e) => st.updateFile(f.id, { tag: e.target.value }) }),
     h('button', { class: 'btn small danger', onclick: () => { st.trashFile(f.id); close(); toast('Foto eliminada', { action: 'Deshacer', onAction: () => { st.restoreFile(f.id); onChange?.(); } }); } }, icon('trash'), 'Eliminar'),
   );
   fill();

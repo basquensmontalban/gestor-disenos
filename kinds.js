@@ -39,7 +39,7 @@ export function kindOf(type, code) {
   return {
     key: kindKey(type?.id, code), type, code, sup, name: sup?.name || 'Producto', fields, changed: !!Object.keys(conf).length,
     from: conf.from || 'last', base: conf.base || fac?.base || {}, single: conf.single || (sup?.original ? SINGLE_DATA : []),
-    makes: conf.makes || fac?.makes || TYPE_MAKES[type?.id] || [], quality: fac?.quality || '', sample: conf.sample ?? !!fac?.sample,
+    makes: conf.makes || fac?.makes || TYPE_MAKES[type?.id] || [], quality: fac?.quality || '', sample: conf.sample ?? !!fac?.sample, days: +conf.days || null,
   };
 }
 export const isFactoryKind = (typeId, code) => !!BUILTIN_TYPES[typeId]?.supports.some((x) => x.code === code);

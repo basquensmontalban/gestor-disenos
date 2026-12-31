@@ -1,5 +1,6 @@
 // Pestaña Existencias: lo que hay y dónde está, los materiales y el historial, con sus copias, exportación y carga.
 import * as st from './store.js';
+import { restockDay, restockOf, startRestock, putRestock } from './plan.js';
 import { MOVE_KINDS, MATERIAL_CATS, MATERIAL_UNITS } from './types.js';
 import { thumbImg } from './files.js';
 import { openSale, openExpense } from './economy.js';
@@ -121,6 +122,13 @@ function holdForm(vid, onDone) {
     ];
   });
 }
+// Cuándo reponer, por lo que se vende, y cuándo llega lo que ya está pedido o haciéndose.
+function restockNote(v, again) {
+  const on = restockOf(v), r = restockDay(v);
+  if (on) { const i = inp({ type: 'date', value: on.eta }); i.addEventListener('change', () => { if (i.value) putRestock(v.id, { ...on, eta: i.value }); }); return h('div', { class: 'note-box soft' }, field('En marcha. Se espera para el', i), h('button', { class: 'linkbtn', onclick: () => { putRestock(v.id, null); again(); } }, 'Ya no')); }
+  if (!r) return !on && st.isLow(v) ? h('button', { class: 'btn small', style: 'margin-bottom:12px', onclick: () => { startRestock(v.id); again(); } }, 'Ya lo estamos reponiendo') : null;
+  return h('div', { class: 'note-box soft' }, `Se ${r.month === 1 ? 'vende una' : `venden unas ${r.month}`} al mes. ${r.date <= st.ymd() ? 'Toca reponer ya' : `Conviene reponer hacia el ${day(r.date)}`}${r.lead ? `, porque tarda ${r.lead} ${r.lead === 1 ? 'día' : 'días'}` : ''}. `, h('button', { class: 'linkbtn', onclick: () => { startRestock(v.id); again(); } }, 'Ya está en marcha'));
+}
 export function openStock(vid, onClose) {
   const again = () => s.refresh();
   const s = openSheet('', (sh) => {
@@ -140,6 +148,7 @@ export function openStock(vid, onClose) {
       h('div', { class: 'btn-row', style: 'margin:12px 0' },
         h('button', { class: 'btn small primary', disabled: !(+v.qty > 0), onclick: () => { const x = st.sellOne(vid); if (x) { again(); toast('Venta apuntada', { action: 'Ver la venta', onAction: () => openSale(x.id, again) }); } } }, icon('euro'), 'Vendida una'),
         act('Entran', 'entrada'), act('Salen', 'regalo'), act('Cambiar de sitio', 'traslado'), act('Recuento', 'recuento')),
+      restockNote(v, again),
       h('h3', {}, 'Dónde están'),
       places.map((p) => h('div', { class: 'eline' }, h('div', {}, h('span', {}, placeName(p.place), h('small', {}, [p.home ? ' · sitio habitual' : '', st.placeCfg(p.place).away ? ' · no se ofrece en la web' : ''].join(''))), h('b', {}, units(vid, p.n))))),
       h('div', { class: 'grid2', style: 'margin-top:12px' },

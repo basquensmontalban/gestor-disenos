@@ -67,8 +67,8 @@ export function salesCsv(list = st.allSales()) {
       cn(x.amount === null ? null : noVat(x.amount, x.vat)), cn(x.amount === null ? null : x.amount - noVat(x.amount, x.vat)), cn(x.fee), cn(x.ship), cn(x.cost), cq(x.costIn ? 'sí' : 'no'), cn(st.pendingOf(x)), cq(x.paidAt), cq(st.payerName(x.paidTo)), cq(x.notes)]));
 }
 export function expensesCsv(list = spending()) {
-  return csv(['Fecha', 'Concepto', 'Categoría', 'Proveedor', 'Importe', 'IVA %', 'Base sin IVA', 'IVA', 'Lo pagó', 'Tiene foto', 'Notas'],
-    list.map((x) => { const known = x.vat !== null && x.vat !== undefined && x.vat !== '' && x.amount !== null; return [cq(x.date), cq(x.concept), cq(catName(x.cat)), cq(x.supplier), cn(x.amount), cn(x.vat), known ? cn(noVat(x.amount, x.vat)) : '', known ? cn(x.amount - noVat(x.amount, x.vat)) : '', cq(st.payerName(x.paidBy)), cq(!x.sample && st.receiptsOf(x.id).length ? 'sí' : 'no'), cq(x.notes)]; }));
+  return csv(['Fecha', 'Concepto', 'Categoría', 'Proveedor', 'Importe', 'IVA %', 'Base sin IVA', 'IVA', 'Lo pagó', 'Falta pagarlo', 'Pagar antes del', 'Tiene foto', 'Notas'],
+    list.map((x) => { const known = x.vat !== null && x.vat !== undefined && x.vat !== '' && x.amount !== null; return [cq(x.date), cq(x.concept), cq(catName(x.cat)), cq(x.supplier), cn(x.amount), cn(x.vat), known ? cn(noVat(x.amount, x.vat)) : '', known ? cn(x.amount - noVat(x.amount, x.vat)) : '', cq(st.payerName(x.paidBy)), cq(x.owed ? 'sí' : ''), cq(x.owed ? x.payAt : ''), cq(!x.sample && st.receiptsOf(x.id).length ? 'sí' : 'no'), cq(x.notes)]; }));
 }
 function monthsCsv(y) {
   return csv(['Mes', 'Unidades vendidas', 'Ingresos', 'Gastos', 'Resultado', 'IVA de las ventas', 'IVA de los gastos'],
@@ -166,7 +166,7 @@ function newSale() {
 // ── Ficha de un gasto ──────────────────────────────────────
 export function openExpense(id, onChange) {
   let self = false;
-  const upd = (patch) => { self = true; st.updateExpense(id, patch); self = false; };
+  const upd = (patch, again) => { self = true; st.updateExpense(id, patch); self = false; if (again) s.refresh(); };
   const s = openSheet('Gasto', () => {
     const x = st.getExpense(id);
     if (!x) { setTimeout(() => s.close(), 0); return []; }
@@ -187,7 +187,9 @@ export function openExpense(id, onChange) {
         field('Proveedor', suggestInput(x.supplier, [...new Set([...st.allSuppliers().map((y) => y.name).filter(Boolean), ...seen('supplier'), ...st.allSamples().map((y) => y.supplier).filter(Boolean)])], (val) => upd({ supplier: val }))),
         field('IVA', select([NO_VAT, ...VATS], x.vat ?? '', { onchange: (e) => upd({ vat: e.target.value === '' ? null : +e.target.value }) }), 'El que pone en la factura')),
       supplierLink(x.supplier),
-      st.people().length > 1 ? field('Quién lo ha pagado', chips(st.payers(), x.paidBy, (p) => upd({ paidBy: p }))) : null,
+      toggle('Falta pagarlo', !!x.owed, x.owed ? null : 'Para facturas que se pagan más tarde', (on) => upd(on ? { owed: true, paidAt: '' } : { owed: false, paidAt: st.ymd() }, true)),
+      x.owed ? field('Hay que pagarlo antes del', (() => { const i = inp({ type: 'date', value: x.payAt || '' }); i.addEventListener('change', () => upd({ payAt: i.value })); return i; })(), 'Sale en el Calendario') : null,
+      st.people().length > 1 ? field(x.owed ? 'Quién lo va a pagar' : 'Quién lo ha pagado', chips(st.payers(), x.paidBy, (p) => upd({ paidBy: p }))) : null,
       field('Foto del tique o la factura', h('div', { class: 'pgrid' },
         st.receiptsOf(id).map((f) => h('button', { class: 'pth', 'aria-label': 'Ver la foto', onclick: () => openPhoto(f.id, { onChange: () => s.refresh() }) }, thumbImg(f))),
         h('button', { class: 'pth add', onclick: () => pick(true) }, icon('camera'), 'Foto'),
@@ -285,6 +287,7 @@ function summary(sales, spent) {
       h('div', { class: 'estat' }, h('span', {}, h('i', { class: 'ekey out' }), 'Gastos'), h('b', {}, euro(t.out)), h('small', {}, t.direct ? `${euro(t.direct)} de las ventas` : ' ')),
       h('div', { class: 'estat' }, h('span', {}, 'Resultado'), h('b', {}, euro(t.result)), h('small', {}, `sin IVA, ${euro(t.result - t.vatIn + t.vatOut)}`))),
     owedTotal() ? h('button', { class: 'strip' + (lateCount() ? ' warn' : ''), onclick: () => { view = 'cobros'; nav.rerender(); } }, icon('euro'), `Por cobrar: ${euro(owedTotal())}`, h('small', {}, lateCount() ? plural(lateCount(), 'con retraso', 'con retraso') : 'Ver')) : null,
+    st.owedExpenses().length ? h('button', { class: 'strip' + (st.owedExpenses().some((x) => x.payAt && x.payAt < st.ymd()) ? ' warn' : ''), onclick: () => { view = 'gastos'; nav.rerender(); } }, icon('euro'), `Por pagar: ${euro(sum(st.owedExpenses(), (x) => x.amount))}`, h('small', {}, 'Ver')) : null,
     noPrice || noCost ? h('p', { class: 'note-box' }, [noPrice ? plural(noPrice, 'venta sin importe', 'ventas sin importe') : '', noCost ? plural(noCost, 'gasto sin importe', 'gastos sin importe') : ''].filter(Boolean).join(' y ') + ': no cuentan hasta que lo pongáis.') : null,
     h('section', { class: 'card' }, h('h3', {}, `Mes a mes, ${year}`),
       h('div', { class: 'elegend' }, h('span', {}, h('i', { class: 'ekey in' }), 'Ingresos'), h('span', {}, h('i', { class: 'ekey out' }), 'Gastos')),
@@ -336,9 +339,16 @@ function expenseRow(x) {
   return h('button', { class: 'row', onclick: () => (x.sample ? openSample(x.id, () => nav.rerender()) : openExpense(x.id, () => nav.rerender())) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon(x.sample ? 'shirt' : 'file')), ph ? thumbImg(ph) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.concept || x.supplier || catName(x.cat)),
-      h('div', { class: 'row-sub' }, [day(x.date), x.sample ? 'viene de Muestras' : catName(x.cat), x.fixedId ? 'gasto fijo' : '', x.concept ? x.supplier : '', st.payerName(x.paidBy)].filter(Boolean).join(' · '))), amountEl(x));
+      h('div', { class: 'row-sub' }, [day(x.date), x.sample ? 'viene de Muestras' : catName(x.cat), x.owed ? 'sin pagar' : x.fixedId ? 'gasto fijo' : '', x.concept ? x.supplier : '', st.payerName(x.paidBy)].filter(Boolean).join(' · '))), amountEl(x));
 }
 
+// Lo que falta por pagar, arriba de los gastos y sea del mes que sea.
+function toPay() {
+  const l = st.owedExpenses();
+  return !l.length ? null : h('section', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'cardhead' }, h('h3', {}, 'Por pagar'), h('b', {}, euro(sum(l, (x) => x.amount)))), l.map((x) => { const late = x.payAt && x.payAt < st.ymd(); return h('div', { class: 'row crow' },
+    h('button', { class: 'crow-main', style: 'padding-left:12px', onclick: () => openExpense(x.id, () => nav.rerender()) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.concept || x.supplier || catName(x.cat)), h('div', { class: 'row-sub' + (late ? ' bad' : '') }, x.payAt ? `${late ? 'había que pagarlo' : 'hay que pagarlo'} el ${day(x.payAt)}` : 'sin fecha de pago')), amountEl(x)),
+    h('button', { class: 'btn small', onclick: () => { const undo = st.payExpense(x.id); nav.rerender(); toast('Pagado', { action: 'Deshacer', ms: 6000, onAction: undo }); } }, 'Pagado')); }));
+}
 export function renderEconomy(main) {
   const allS = st.allSales(), allX = spending();
   const years = [...new Set([new Date().getFullYear(), year, ...[...allS, ...allX].map((x) => +String(x.date || '').slice(0, 4)).filter(Boolean)])].sort((a, b) => b - a);
@@ -358,7 +368,7 @@ export function renderEconomy(main) {
     ...(view === 'ventas'
       ? sales.length ? monthly(sales, (x) => x.amount, saleRow) : [empty('euro', `Ninguna venta en ${periodName()}.`, 'Se apuntan solas con «Vendida una», en el producto, y al traer los pedidos de la tienda. También a mano, con el botón de arriba.')]
       : view === 'gastos'
-        ? [direct ? h('p', { class: 'muted', style: 'margin:10px 2px 0' }, `Aparte, ${euro(direct)} de comisiones, envíos y producción que ya están en las ventas.`) : null,
+        ? [toPay(), direct ? h('p', { class: 'muted', style: 'margin:10px 2px 0' }, `Aparte, ${euro(direct)} de comisiones, envíos y producción que ya están en las ventas.`) : null,
           ...(spent.length ? monthly(spent, (x) => x.amount, expenseRow) : [empty('file', `Ningún gasto en ${periodName()}.`, 'Material, herramientas, el puesto de una feria, cuotas… Lo que cuestan las muestras sale aquí solo.')])]
         : view === 'cobros' ? owedView() : view === 'fijos' ? fixedView() : view === 'cuentas' ? accountsView() : summary(sales, spent)),
   ].flat(Infinity).filter(Boolean));
