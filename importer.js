@@ -8,7 +8,7 @@ import { h, icon, badge, toggle, toast, openSheet, nav } from './ui.js';
 
 export const WORKS_KIND = 'works';
 export const SUPPLIERS_KIND = 'suppliers';
-const TEXT_KEYS = ['descInt', 'descEs', 'descCa', 'next', 'collection'];
+const TEXT_KEYS = ['descInt', 'descEs', 'descCa', 'descEn', 'next', 'collection'];
 const LIST_KEYS = ['themes', 'styles'];
 const n = (x) => st.norm(x);
 const str = (x) => (x === null || x === undefined ? '' : String(x).trim());

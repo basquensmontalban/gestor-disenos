@@ -33,6 +33,7 @@ const ICONS = {
   x: SVG('<path d="M6 6l12 12M18 6L6 18"/>', 2.2),
   search: SVG('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
   edit: SVG('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  checks: SVG('<rect x="3" y="3" width="18" height="18" rx="4" stroke-dasharray="3.2 2.6"/><path d="M8 12.5l3 3L16.5 9"/>'),
   check: SVG('<path d="M5 12l5 5L20 7"/>', 3),
   camera: SVG('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>'),
   copy: SVG('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),

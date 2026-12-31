@@ -117,7 +117,7 @@ export function outletRows(o, { from = '' } = {}) {
   return [...rows.values()].map((r) => ({ ...r, n: r3(r.n) }));
 }
 export const outletStock = (o) => outletRows(o).filter((r) => r.n).sort((a, b) => String(a.v.code).localeCompare(String(b.v.code), 'es', { numeric: true }) || a.combo.localeCompare(b.combo));
-export const rowPrice = (r) => { const v = r.combo ? st.asCombo(r.v, r.combo) : r.v; return st.unitValue(v, st.priceGross); };
+export const rowPrice = (r) => { const v = r.combo ? st.asCombo(r.v, r.combo) : r.v; return st.unitValue(v, (x) => st.priceGross(st.cutPrice(x, st.outletChannel()))); };
 export const outletUnits = (o) => r3(st.sumBy(outletRows(o), (r) => Math.max(0, r.n)));
 export const outletValue = (o) => st.round(st.sumBy(outletRows(o), (r) => Math.max(0, r.n) * (rowPrice(r) || 0)));
 export const daysSince = (d) => (d ? Math.max(0, Math.round((Date.parse(st.ymd() + 'T12:00') - Date.parse(d + 'T12:00')) / DAY)) : null);

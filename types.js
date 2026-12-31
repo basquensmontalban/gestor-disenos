@@ -336,7 +336,7 @@ export const PRODUCT_FIELDS = {
   exterior: { label: 'Aguanta en exterior', kind: 'yesno' },
   formato: { label: 'Formato del archivo', kind: 'suggest', seed: ['PDF', 'PDF y SVG'] },
   paginas: { label: 'Páginas', kind: 'number' },
-  idioma: { label: 'Idioma', kind: 'suggest', seed: ['Castellano', 'Catalán', 'Castellano y catalán'] },
+  idioma: { label: 'Idioma', kind: 'suggest', seed: ['Castellano', 'Catalán', 'Inglés', 'Castellano y catalán'] },
   peso: { label: 'Peso', kind: 'number', unit: 'g' },
   embalaje: { label: 'Cómo se envía', kind: 'suggest', seed: ['Sobre rígido', 'Tubo', 'Caja'] },
   cuidados: { label: 'Cuidados', kind: 'text' },

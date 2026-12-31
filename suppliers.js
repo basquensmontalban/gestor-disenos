@@ -235,7 +235,7 @@ const allMakes = () => [...new Set(st.allSuppliers().flatMap(makesOf))].sort((a,
 
 function row(x) {
   const n = (x.offers || []).length;
-  return h('button', { class: 'row', onclick: () => openSupplier(x.id, () => nav.rerender()) },
+  return h('button', { class: 'row', 'data-pick': 'p:' + x.id, onclick: () => openSupplier(x.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, icon('truck')),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.name || 'Sin nombre'),
       h('div', { class: 'row-sub' }, [makesOf(x).join(', '), daysText(x), n ? plural(n, 'precio', 'precios') : ''].filter(Boolean).join(' · ') || 'Sin datos todavía')),

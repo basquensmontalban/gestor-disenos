@@ -465,7 +465,7 @@ function searchBox(fill) {
 function itemRow(v) {
   const w = st.getWork(v.workId), cover = st.coverOf(w), held = st.heldOf(v), pr = st.unitValue(v, st.priceGross);
   const pl = st.placesOf(v.id).filter((p) => p.n);
-  return h('button', { class: 'row', onclick: () => openStock(v.id, () => nav.rerender()) },
+  return h('button', { class: 'row', 'data-pick': 'v:' + v.id, onclick: () => openStock(v.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('image')), cover ? thumbImg(cover) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, itemName(v.id)),
       h('div', { class: 'row-sub' }, [pl.length > 1 ? pl.map((p) => `${placeName(p.place)} ${qn(p.n)}`).join(', ') : pl[0] ? placeName(pl[0].place) : placeName(st.homeOf(v.id)), held ? plural(held, 'reservada', 'reservadas') : ''].filter(Boolean).join(' · ')),
@@ -500,13 +500,13 @@ function piecesView() {
       h('div', { class: 'chips' }, [['', 'Todas'], ['pocas', 'Quedan pocas'], ['reserva', 'Reservadas'], ['cero', 'Agotadas']].map(([k, t]) => chip(k, t))),
       all.length > 12 ? searchBox(fill) : null, box,
     ] : empty('box', 'Todavía no hay piezas contadas.', 'Cada producto con una cantidad sale aquí: cuántas quedan, dónde están y cuánto valen.'),
-    uncounted.length ? [h('h3', {}, 'Sin contar'), h('div', { class: 'list' }, uncounted.slice(0, 40).map((v) => h('button', { class: 'row srow', onclick: () => openMove({ item: v.id, kind: 'recuento', onDone: () => nav.rerender() }) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, itemName(v.id)), h('div', { class: 'row-sub' }, v.supportName + ' · toca para decir cuántas hay')), icon('chevron'))))] : null,
+    uncounted.length ? [h('h3', {}, 'Sin contar'), h('div', { class: 'list' }, uncounted.slice(0, 40).map((v) => h('button', { class: 'row srow', 'data-pick': 'v:' + v.id, onclick: () => openMove({ item: v.id, kind: 'recuento', onDone: () => nav.rerender() }) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, itemName(v.id)), h('div', { class: 'row-sub' }, v.supportName + ' · toca para decir cuántas hay')), icon('chevron'))))] : null,
     loose ? h('button', { class: 'strip soft', style: 'margin-top:14px', onclick: addOriginals }, icon('image'), plural(loose, 'obra sin contar', 'obras sin contar'), h('small', {}, 'Añadir sus originales')) : null,
   ];
 }
 function materialsView() {
   const all = st.allMaterials(), low = materialsLow();
-  const row = (m) => h('button', { class: 'row', onclick: () => openMaterial(m.id, () => nav.rerender()) },
+  const row = (m) => h('button', { class: 'row', 'data-pick': 'm:' + m.id, onclick: () => openMaterial(m.id, () => nav.rerender()) },
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, m.name || 'Sin nombre'), h('div', { class: 'row-sub' }, [MATERIAL_CATS.find((x) => x[0] === m.cat)?.[1], m.supplier, m.place].filter(Boolean).join(' · ') || 'sin clase')),
     st.matLow(m) ? badge('Comprar', 'warn') : null,
     h('div', { class: 'row-qty' + (st.matQty(m) ? '' : ' zero') }, h('b', {}, qn(st.matQty(m))), h('small', {}, unitName(m.unit))));

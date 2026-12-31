@@ -27,7 +27,7 @@ export function sampleRow(x, onOpen) {
   const w = st.getWork(x.workId);
   const ph = st.samplePhotos(x.id)[0];
   const days = st.deliveryDays(x);
-  return h('button', { class: 'row', onclick: onOpen },
+  return h('button', { class: 'row', 'data-pick': 'u:' + x.id, onclick: onOpen },
     ph ? h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('image')), thumbImg(ph)) : h('span', { class: 'ficon' }, icon('shirt')),
     h('div', { class: 'row-main' },
       h('div', { class: 'row-title' }, [v?.code || w?.code, w ? st.workTitle(w) : '', [x.prod, x.color, x.size].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')),

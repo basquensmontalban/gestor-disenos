@@ -40,7 +40,7 @@ function subOf(x, { path = false } = {}) {
 }
 function rowOf(x, depth, opts = {}) {
   const kids = opts.flat ? [] : td.kidsOf(x.id), open = !shut.has(x.id), ph = td.itemPhotos(x.id)[0];
-  return [h('div', { class: 'litem' + (x.done ? ' done' : ''), style: `--d:${Math.min(depth, 8)}`, 'data-item': x.id },
+  return [h('div', { class: 'litem' + (x.done ? ' done' : ''), style: `--d:${Math.min(depth, 8)}`, 'data-item': x.id, 'data-pick': 'l:' + x.id },
     opts.flat || x.done && !depth ? null : grip(x),
     kids.length ? h('button', { class: 'ltog' + (open ? ' open' : ''), 'aria-label': `${open ? 'Plegar' : 'Desplegar'} ${x.text}`, 'aria-expanded': String(open), onclick: () => { if (open) shut.add(x.id); else shut.delete(x.id); redraw(); } }, icon('chevron')) : h('span', { class: 'ltog' }),
     h('button', { class: 'check', 'aria-label': `${x.done ? 'Quitar la marca de' : 'Marcar como hecho'} ${x.text}`, onclick: () => check(x, redraw) }, x.done ? icon('check') : null),

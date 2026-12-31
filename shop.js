@@ -13,6 +13,7 @@
 import { photosFor, lacksPhase, phaseName } from './phases.js';
 import * as st from './store.js';
 import * as g from './google.js';
+import { LANGS, OTHERS, LANG_NAME, titleOf, word, wordFor, wordsOf, tr, money, pageText } from './idiomas.js';
 import { ZipWriter } from './zip.js';
 import { SHOP_SECTIONS } from './types.js';
 import { h, icon, badge, field, inp, toggle, select, toast, openSheet, download, pickFiles, fmtDateTime, setKids } from './ui.js';
@@ -27,7 +28,7 @@ const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 
 // ── Secciones de la web ────────────────────────────────────
 export const sectionOf = (id) => SHOP_SECTIONS.find((s) => s.id === id) || null;
-export const sectionName = (id) => { const s = sectionOf(id); return s ? (s.group === s.name ? s.name : `${s.group} › ${s.name}`) : ''; };
+export const sectionName = (id, lang = 'es') => { const s = sectionOf(id); return s ? (s.group === s.name ? word(s.name, lang) : `${word(s.group, lang)} › ${word(s.name, lang)}`) : ''; };
 // Propone la sección cuando no hay duda; si la hay, se deja vacía para que la elijáis.
 export function proposedSection(w, v) {
   if (w?.type === 'ilustracion') return { CAM: 'ilustracion-ropa', SUD: 'ilustracion-ropa', BOL: 'ilustracion-complementos', LAM: 'ilustracion-papel', POS: 'ilustracion-papel', COL: 'ilustracion-papel', TAZ: 'ilustracion-tazas', PEG: 'ilustracion-complementos' }[v.support] || '';
@@ -37,12 +38,7 @@ export function proposedSection(w, v) {
 
 // ── Lo que se envía de cada variante ───────────────────────
 export const shopOf = (v) => v.shop || {};
-export function shopTitle(w, v) {
-  const own = String(shopOf(v).title || '').trim();
-  if (own) return own;
-  const one = st.variantsOf(w.id).length === 1;
-  return one || v.support === 'ORI' ? st.workTitle(w) : `${st.workTitle(w)} · ${v.supportName}${v.label ? ' ' + v.label : ''}`;
-}
+export const shopTitle = titleOf;
 // Las fotos de proceso no van a la ficha de venta. Primero, la principal.
 // Antes que las del diseño, las suyas propias. Si el producto sale de una fase del diseño, primero la de esa fase y sin los dibujos de las otras.
 export function shopPhotos(v) {
@@ -59,23 +55,24 @@ export function product(v) {
   const handle = x.handle || g.slug(`${v.code} ${title}`);
   const f = v.fields || {};
   const unit = st.anyField(type, v.support, 'medidas')?.unit;
-  const price = isNil(v.price) || isNaN(+v.price) ? null : st.round(st.S.settings.priceWithVat ? +v.price : +v.price * (1 + (+v.vat || 0) / 100));
   const axes = st.axesOf(v), names = (id) => axes.find((a) => a.id === id)?.values.map((x) => x.name).join(', ');
   const photos = shopPhotos(v), path = (i) => `fotos/${handle}-${i + 1}.jpg`;
   const gross = (x) => (isNil(x) || isNaN(+x) ? null : st.round(st.S.settings.priceWithVat ? +x : +x * (1 + (+v.vat || 0) / 100)));
+  // Con un descuento en marcha: el precio de hoy y el de antes, que en la web sale tachado.
+  const sale = (x) => { const y = st.cutPrice(x, st.shopChannel()); return { precio: gross(y.price), ...(y.dto ? { precioAntes: gross(x.price) } : {}) }; };
   // Solo lo que puede ver un cliente: ni costes, ni márgenes, ni notas, ni autores.
   return {
     codigo: v.code, obra: w.code, enlace: handle, titulo: title, seccion: x.sec || '', tipo: type?.name || '', soporte: v.supportName,
-    variante: v.label || '', precio: price, iva: +v.vat || 0, bajoDemanda: !!v.onDemand, existencias: v.onDemand ? null : st.webQty(v),
+    variante: v.label || '', ...sale(v), iva: +v.vat || 0, bajoDemanda: !!v.onDemand, existencias: v.onDemand ? null : st.webQty(v),
     edicionLimitada: !!x.limited, piezasEdicion: x.limited && +x.edition > 0 ? +x.edition : null,
-    descripcion: { es: w.descEs || '', ca: w.descCa || '' },
+    titulos: { es: title, ca: titleOf(w, v, 'ca'), en: titleOf(w, v, 'en') }, descripcion: { es: w.descEs || '', ca: w.descCa || '', en: w.descEn || '' },
     material: v.material || '', acabado: names('acabado') || v.finish || '', medidas: names('tamano') ? names('tamano') : f.medidas ? String(f.medidas) + (unit && !/[a-z]/i.test(String(f.medidas)) ? ' ' + unit : '') : '',
     pesoGramos: +f.peso > 0 ? Math.round(+f.peso) : null, cuidados: f.cuidados || f.lavado || '', composicion: f.composicion || '',
     tallas: names('talla') || f.tallas || '', colores: names('color') || f.colores || '', fragil: f.fragil === 'si', aptoAlimentos: f.alimentos || '',
     tematicas: [...(w.themes || [])], estilos: [...(w.styles || [])], coleccion: w.collection || '',
     fotos: photos.map((p, i) => path(i)),
     ...(axes.length ? { opciones: axes.map((a) => ({ nombre: st.axisName(a.id), valores: a.values.map((x) => x.name) })), variantes: st.combosOf(v).map((c) => { const mine = new Set(st.photosOfCombo(v, c).map((x) => x.id));
-      return { codigo: c.code, opciones: c.names, precio: gross(c.price), existencias: v.onDemand ? null : Math.min(st.webQty(v), st.comboQty(v.id, c.key)), fotos: photos.map((x, i) => (mine.has(x.id) ? path(i) : '')).filter(Boolean) }; }) } : {}),
+      return { codigo: c.code, opciones: c.names, ...sale({ ...v, price: c.price, opts: [] }), existencias: v.onDemand ? null : Math.min(st.webQty(v), st.comboQty(v.id, c.key)), fotos: photos.map((x, i) => (mine.has(x.id) ? path(i) : '')).filter(Boolean) }; }) } : {}),
   };
 }
 const hash = (s) => { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36); };
@@ -110,6 +107,9 @@ export function checkShop(v) {
   if (bare.length) tip.push(`Sin foto propia: ${bare.join(', ')}.`);
   if (!w.descEs) tip.push('Falta la descripción en castellano.');
   if (!w.descCa) tip.push('Falta la descripción en catalán.');
+  if (!w.descEn) tip.push('Falta la descripción en inglés.');
+  const words = wordsOf(product(v)).filter((y) => OTHERS.some((l) => !wordFor(y, l)));
+  if (words.length) tip.push(`Sin traducir: ${words.slice(0, 4).join(', ')}${words.length > 4 ? '…' : ''}. Se hace en Web › Idiomas.`);
   if (!v.onDemand) {
     if (!(st.webQty(v) > 0)) tip.push(+v.qty > 0 ? 'Lo que queda está reservado o en un sitio apartado de la web.' : 'No quedan existencias.');
     if (!f.medidas && !st.axesOf(v).some((a) => a.id === 'tamano')) tip.push('Faltan las medidas.');
@@ -133,7 +133,7 @@ export const shopVariants = () => st.works().filter((w) => !w.dest && !st.isPers
 
 // ── CSV de Shopify ─────────────────────────────────────────
 const META = [
-  ['Código', 'codigo', (p) => p.codigo], ['Descripción en catalán', 'descripcion_ca', (p) => p.descripcion.ca],
+  ['Código', 'codigo', (p) => p.codigo], ['Descripción en catalán', 'descripcion_ca', (p) => p.descripcion.ca], ['Descripción en inglés', 'descripcion_en', (p) => p.descripcion.en],
   ['Material', 'material', (p) => p.material], ['Acabado', 'acabado', (p) => p.acabado], ['Medidas', 'medidas', (p) => p.medidas],
   ['Composición', 'composicion', (p) => p.composicion], ['Cuidados', 'cuidados', (p) => p.cuidados],
   ['Apto para alimentos', 'alimentos', (p) => ({ si: 'Sí', no: 'No' })[p.aptoAlimentos] || ''],
@@ -141,13 +141,13 @@ const META = [
 ];
 const metaHead = ([name, key]) => `${name} (product.metafields.${NS}.${key})`;
 const HEAD_TEXT = ['Title', 'URL handle', 'Description', 'Type', 'Tags'];
-const HEAD_PRICE = ['SKU', 'Option1 name', 'Option1 value', 'Price', 'Weight value (grams)', 'Weight unit for display'];
+const HEAD_PRICE = ['SKU', 'Option1 name', 'Option1 value', 'Price', 'Compare-at price', 'Weight value (grams)', 'Weight unit for display'];
 const HEAD_NEW = ['Vendor', 'Published on online store', 'Status', 'Charge tax', 'Inventory tracker', 'Inventory quantity', 'Requires shipping', 'Fulfillment service', 'Gift card'];
 export function csvRow(p) {
   const row = {
     Title: p.titulo, 'URL handle': p.enlace, Description: paras(p.descripcion.es), Type: p.tipo,
     Tags: [`sec-${p.seccion}`, p.edicionLimitada ? 'edicion-limitada' : '', ...p.tematicas, ...p.estilos, p.coleccion].filter(Boolean).map((t) => t.replace(/,/g, ' ')).join(', '),
-    SKU: p.codigo, 'Option1 name': 'Title', 'Option1 value': 'Default Title', Price: p.precio === null ? '' : p.precio.toFixed(2),
+    SKU: p.codigo, 'Option1 name': 'Title', 'Option1 value': 'Default Title', Price: p.precio === null ? '' : p.precio.toFixed(2), 'Compare-at price': p.precioAntes ? p.precioAntes.toFixed(2) : '',
     'Weight value (grams)': p.pesoGramos ?? '', 'Weight unit for display': p.pesoGramos ? 'g' : '',
     Vendor: st.S.settings.brand || '', 'Published on online store': 'FALSE', Status: 'draft', 'Charge tax': 'TRUE', 'Inventory tracker': 'shopify',
     'Inventory quantity': p.existencias ?? 0, 'Requires shipping': 'TRUE', 'Fulfillment service': 'manual', 'Gift card': 'FALSE',
@@ -162,7 +162,7 @@ export function csvRows(p) {
   return p.variantes.map((x, i) => {
     const r = i ? { 'URL handle': p.enlace } : { ...row };
     for (const k of ['Weight value (grams)', 'Weight unit for display', 'Charge tax', 'Inventory tracker', 'Requires shipping', 'Fulfillment service']) r[k] = row[k];
-    r.SKU = x.codigo; r.Price = x.precio === null ? '' : x.precio.toFixed(2); r['Inventory quantity'] = x.existencias ?? 0;
+    r.SKU = x.codigo; r.Price = x.precio === null ? '' : x.precio.toFixed(2); r['Compare-at price'] = x.precioAntes ? x.precioAntes.toFixed(2) : ''; r['Inventory quantity'] = x.existencias ?? 0;
     x.opciones.forEach((val, j) => { r[`Option${j + 1} name`] = i ? '' : p.opciones[j].nombre; r[`Option${j + 1} value`] = val; });
     return r;
   });
@@ -189,8 +189,8 @@ export function csvFiles(list) {
 // El mismo catálogo en el formato propio, para cualquier otra web o programa.
 export const catalogJson = (list) => ({
   formato: FORMAT, version: FORMAT_VERSION, creado: new Date().toISOString(), marca: st.S.settings.brand || '', moneda: 'EUR', preciosConIva: true,
-  secciones: SHOP_SECTIONS.map(({ id, group, name }) => ({ id, grupo: group, nombre: name })),
-  productos: list.map(product),
+  secciones: SHOP_SECTIONS.map(({ id, group, name }) => ({ id, grupo: group, nombre: name, nombres: { ca: word(name, 'ca'), en: word(name, 'en') } })),
+  productos: list.map((v) => { const p = product(v), all = wordsOf(p); return { ...p, palabras: Object.fromEntries(all.map((x) => [x, { ca: word(x, 'ca'), en: word(x, 'en') }])) }; }),
 });
 
 async function buildZip(list, onStep) {
@@ -214,9 +214,11 @@ async function buildZip(list, onStep) {
     ...(vars.length ? ['', 'Fotos de cada variante (en Shopify se ponen tocando la variante):', ...vars] : []),
     ...(files.some((f) => f.name.startsWith('2')) && vars.length ? ['', 'Si en un producto que ya está en la tienda habéis cambiado tallas, colores o tamaños, Shopify borra esas variantes y las crea de nuevo, sin existencias.'] : []), '',
     'Solo la primera vez, en Shopify > Configuración > Datos personalizados > Productos, crea estos campos:',
-    ...META.map(([n, k]) => `  ${n}  ->  ${NS}.${k}  (texto${k === 'descripcion_ca' ? ' de varias líneas' : ''})`), '',
+    ...META.map(([n, k]) => `  ${n}  ->  ${NS}.${k}  (texto${k.startsWith('descripcion_') ? ' de varias líneas' : ''})`), '',
     'Y una colección automática por sección, con la condición «La etiqueta es igual a»:',
     ...SHOP_SECTIONS.map((s) => `  ${sectionName(s.id)}  ->  sec-${s.id}`), '  Ediciones limitadas  ->  edicion-limitada', '',
+    'Idiomas: los productos entran en castellano. Para el catalán y el inglés, en Shopify instala la aplicación gratuita Translate & Adapt,',
+    'añade los dos idiomas, exporta sus traducciones en CSV y ábrelo en el gestor (Tienda online > Rellenar las traducciones). Te devuelve el archivo relleno para importarlo.', '',
     'catalogo.json lleva los mismos productos en un formato propio, para leerlos desde otra web o programa.',
     failed.length ? '\r\nFotos que no se han podido incluir:\r\n' + failed.map((x) => '  ' + x).join('\r\n') : '',
   ].join('\r\n'));
@@ -304,6 +306,35 @@ export function matchProduct(p) {
   const vs = allVariants();
   return vs.find((v) => shopOf(v).handle === p.handle) || vs.find((v) => p.code && v.code === p.code) || p.skus.map((x) => st.bySku(x)?.v).find(Boolean) || null;
 }
+// ── Traducciones de Shopify ────────────────────────────────
+// El CSV que exporta Translate & Adapt lleva una fila por texto e idioma, con el texto en castellano («Default content»)
+// y un hueco («Translated content»). Se rellena buscando cada texto: títulos y descripciones de los productos, palabras y
+// textos de la web. Lo que no se conoce se deja como estaba.
+const bare = (x) => st.norm(String(x ?? '').replace(/<br\s*\/?>|<\/p>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")).replace(/\s+/g, ' ').trim();
+export function fillTranslations(text, pages = []) {
+  const { head, rows } = parseCsv(text);
+  const find = (name) => head.find((k) => k.toLowerCase() === name);
+  const loc = find('locale'), def = find('default content'), out = find('translated content');
+  if (!loc || !def || !out) return null;
+  const known = new Map(), put = (es, tr2, own) => { const k = bare(es); if (k && !known.has(k)) known.set(k, { tr: tr2, own }); };
+  for (const v of shopVariants()) { const p = product(v); put(p.titulo, p.titulos, true); if (p.descripcion.es) put(p.descripcion.es, p.descripcion, true); }
+  for (const { id, def: d } of pages) put(pageText(id, 'es', d), Object.fromEntries(OTHERS.map((l) => [l, pageText(id, l, d)])));
+  const res = { filled: 0, same: 0, lost: [], langs: new Set() };
+  for (const r of rows) {
+    const lang = OTHERS.find((l) => String(r[loc]).toLowerCase().split(/[-_]/)[0] === l), es = r[def];
+    if (!lang || !String(es).trim()) continue;
+    res.langs.add(lang);
+    const hit = known.get(bare(es)), html = /<\w+[^>]*>/.test(es);
+    let t = hit?.tr[lang] || (html ? '' : wordFor(es, lang));
+    // Un nombre propio se queda igual; lo demás que salga igual que en castellano no se da por traducido.
+    if (t && !hit && t === es) t = '';
+    if (!t || (!hit?.own && r[out])) { if (!r[out] && !res.lost.includes(es)) res.lost.push(es); continue; }
+    t = html ? paras(t) : t;
+    if (r[out] === t) res.same++; else { r[out] = t; res.filled++; }
+  }
+  return { ...res, langs: [...res.langs], text: toCsv(head, rows) };
+}
+
 const STATUS = { active: 'Publicado', draft: 'Borrador', archived: 'Archivado', unlisted: 'Oculto' };
 export const statusName = (x) => STATUS[x] || x || '';
 
@@ -317,7 +348,7 @@ export function planProducts(items) {
       const l = st.combosOf(v).filter((c) => c.code in p.stocks && p.stocks[c.code] !== st.comboQty(v.id, c.key));
       if (l.length) diffs.push({ k: 'combos', on: true, label: `Existencias: ${l.map((c) => `${c.label}, en la tienda ${p.stocks[c.code]}, aquí ${st.comboQty(v.id, c.key)}`).join('; ')}`, val: l.map((c) => [c.key, p.stocks[c.code]]) });
     }
-    if (v && !st.hasOpts(v) && !v.onDemand && p.price !== null && here.precio !== p.price) diffs.push({ k: 'price', on: false, label: `Precio: en la tienda ${st.fmtMoney(p.price)}, aquí ${st.fmtMoney(here.precio) || 'sin precio'}`, val: p.price });
+    if (v && !st.hasOpts(v) && !v.onDemand && p.price !== null && here.precio !== p.price && !here.precioAntes) diffs.push({ k: 'price', on: false, label: `Precio: en la tienda ${st.fmtMoney(p.price)}, aquí ${st.fmtMoney(here.precio) || 'sin precio'}`, val: p.price });
     return { p, vid: v?.id || '', diffs };
   });
 }
@@ -394,14 +425,15 @@ export function shopBlock(vid, refresh) {
   const kids = [toggle('Vender en la web', !!x.on, 'Pasa a la lista de productos de la tienda', (on) => { sellOnWeb(vid, on); refresh(); })];
   if (x.on) {
     const { need, tip } = checkShop(v);
-    const title = inp({ value: x.title || '', placeholder: shopTitle(w, { ...v, shop: {} }) });
-    title.addEventListener('change', () => upd({ title: title.value.trim() }));
+    const line = (key, lang, ph) => { const el = inp({ value: x[key] || '', placeholder: ph }); el.addEventListener('change', () => upd({ [key]: el.value.trim() })); return el; };
+    const title = line('title', 'es', shopTitle(w, { ...v, shop: {} }));
     const ed = inp({ inputmode: 'numeric', value: x.edition || '', placeholder: 'De cuántas piezas' });
     ed.addEventListener('change', () => upd({ edition: +ed.value > 0 ? Math.round(+ed.value) : null }));
     const sec = sectionSelect(x.sec, (v2) => upd({ sec: v2 }));
     kids.push(
       h('p', { class: 'row-sub', style: 'margin:8px 0' }, stateBadge(shopState(v)), ' ', [x.status ? `en la tienda: ${statusName(x.status).toLowerCase()}` : '', x.sentAt ? `enviado el ${fmtDateTime(x.sentAt)}` : '', soldOnline(v) ? plural(soldOnline(v), 'vendida', 'vendidas') : ''].filter(Boolean).join(' · ')),
       field('Sección de la web', sec), field('Nombre en la web', title, 'Vacío: se usa el que se ve en gris'),
+      x.title ? h('div', { class: 'grid2' }, field('En catalán', line('titleCa', 'ca', x.title)), field('En inglés', line('titleEn', 'en', x.title))) : null,
       toggle('Edición limitada', !!x.limited, null, (on) => upd({ limited: on })), x.limited ? field('Piezas de la edición', ed) : null,
       need.length ? h('div', { class: 'note-box' }, 'Para enviarlo falta: ' + need.join(', ') + '.') : null,
       tip.length ? h('details', { class: 'hint' }, h('summary', {}, `${plural(tip.length, 'cosa', 'cosas')} por repasar`), h('ul', { class: 'imp-doubts' }, tip.map((t) => h('li', {}, t)))) : null,
@@ -412,23 +444,23 @@ export function shopBlock(vid, refresh) {
 
 // Vista previa con el aspecto de la web.
 export function previewSheet(vid) {
-  let ca = false;
+  let lang = 'es';
   const s = openSheet('Vista previa', () => {
     const v = st.getVariant(vid), w = st.getWork(v.workId), p = product(v), cover = shopPhotos(v)[0];
     const img = h('div', { style: 'aspect-ratio:1;background:#d3dac6;border-radius:16px 9px 20px 11px;overflow:hidden;display:grid;place-items:center' }, 'Sin foto');
     if (cover) g.thumbURL(cover).then((u) => { if (u) setKids(img, h('img', { src: u, alt: '', style: 'width:100%;height:100%;object-fit:cover' })); });
-    const facts = [['Medidas', p.medidas], ['Material', p.material], ['Acabado', p.acabado], ['Composición', p.composicion], ['Tallas', p.tallas], ['Cuidados', p.cuidados]].filter((x) => x[1]);
-    const text = ca ? p.descripcion.ca : p.descripcion.es;
+    const facts = [['Medidas', p.medidas], ['Material', p.material], ['Acabado', p.acabado], ['Composición', p.composicion], ['Tallas', p.tallas], ['Cuidados', p.cuidados]].filter((x) => x[1]).map(([k, x]) => [tr(k, lang), word(x, lang)]);
+    const text = p.descripcion[lang];
     return [
       h('div', { style: 'background:#fbf8f1;color:#33291f;border-radius:12px;padding:18px;display:grid;gap:12px' },
-        h('div', { style: 'font-size:13px;color:#65574a' }, sectionName(p.seccion) || 'Sin sección'), img,
-        h('div', { style: 'font:700 28px/1.1 Alegreya,Georgia,serif' }, p.titulo),
-        p.edicionLimitada ? h('div', { style: 'color:#a4573a;font-weight:700' }, p.piezasEdicion ? `Edición limitada a ${p.piezasEdicion} piezas` : 'Edición limitada') : null,
-        h('div', { style: 'font:700 22px Alegreya,Georgia,serif' }, st.fmtMoney(p.precio) || 'Sin precio'),
-        h('div', { style: 'white-space:pre-line' }, text || (ca ? 'Falta la descripción en catalán.' : 'Falta la descripción en castellano.')),
+        h('div', { style: 'font-size:13px;color:#65574a' }, sectionName(p.seccion, lang) || 'Sin sección'), img,
+        h('div', { style: 'font:700 28px/1.1 Alegreya,Georgia,serif' }, p.titulos[lang]),
+        p.edicionLimitada ? h('div', { style: 'color:#a4573a;font-weight:700' }, p.piezasEdicion ? tr('Edición limitada a {n} piezas', lang).replace('{n}', p.piezasEdicion) : tr('Edición limitada', lang)) : null,
+        h('div', { style: 'font:700 22px Alegreya,Georgia,serif' }, p.precioAntes ? [h('s', { style: 'opacity:.6;font-weight:400;margin-right:8px' }, money(p.precioAntes, lang))] : null, money(p.precio, lang) || 'Sin precio'),
+        h('div', { style: 'white-space:pre-line' }, text || `Falta la descripción en ${LANG_NAME[lang]}.`),
         facts.length ? h('div', {}, facts.map(([k, x]) => h('div', {}, h('b', {}, k + ': '), String(x)))) : null,
-        h('div', { style: 'background:#33291f;color:#fbf8f1;text-align:center;padding:12px;border-radius:9px 19px 11px 17px;font-weight:700' }, p.bajoDemanda || p.existencias > 0 ? 'Añadir a la cesta' : 'Agotado')),
-      h('button', { class: 'btn block', onclick: () => { ca = !ca; s.refresh(); } }, ca ? 'Ver en castellano' : 'Ver en catalán'),
+        h('div', { style: 'background:#33291f;color:#fbf8f1;text-align:center;padding:12px;border-radius:9px 19px 11px 17px;font-weight:700' }, tr(p.bajoDemanda || p.existencias > 0 ? 'Añadir a la cesta' : 'Agotado', lang))),
+      h('div', { class: 'chips' }, LANGS.map(([l, n]) => h('button', { class: 'chip' + (l === lang ? ' on' : ''), 'aria-pressed': String(l === lang), onclick: () => { lang = l; s.refresh(); } }, n))),
       h('p', { class: 'hint' }, 'Es una aproximación: el aspecto final depende del diseño de la tienda.'),
     ];
   });
@@ -453,7 +485,7 @@ export function shopSheet() {
       all.length ? toggle('Ver solo lo pendiente', onlyPending, null, (on) => { onlyPending = on; s.refresh(); }) : null,
       list.map(({ v, state }) => {
         const w = st.getWork(v.workId), c = checkShop(v);
-        return h('div', { class: 'imp' + (state === 'need' || off.has(v.id) ? ' off' : '') },
+        return h('div', { class: 'imp' + (state === 'need' || off.has(v.id) ? ' off' : ''), 'data-pick': 'v:' + v.id },
           state === 'need' ? h('b', {}, `${v.code} · ${shopTitle(w, v)}`) : toggle(`${v.code} · ${shopTitle(w, v)}`, !off.has(v.id), [STATES[state], sectionName(shopOf(v).sec), st.fmtMoney(product(v).precio)].filter(Boolean).join(' · '), (on) => { if (on) off.delete(v.id); else off.add(v.id); s.refresh(); }),
           c.need.length ? h('div', { class: 'row-sub' }, 'Falta: ' + c.need.join(', ')) : c.tip.length ? h('div', { class: 'row-sub' }, `${plural(c.tip.length, 'cosa', 'cosas')} por repasar`) : null,
           h('button', { class: 'linkbtn', onclick: async () => { const { openVariant } = await import('./work.js'); openVariant(v.id, () => s.refresh()); } }, 'Abrir'));
@@ -463,6 +495,9 @@ export function shopSheet() {
       h('h3', {}, 'De la tienda aquí'),
       h('button', { class: 'btn block', onclick: () => readFiles(() => s.refresh()) }, icon('plus'), 'Traer datos de la tienda'),
       h('p', { class: 'hint' }, 'En Shopify, exportad Productos o Pedidos en CSV y elegid aquí el archivo. Antes de guardar se ve todo.'),
+      h('h3', {}, 'Catalán e inglés en la tienda'),
+      h('button', { class: 'btn block', onclick: translations }, icon('edit'), 'Rellenar las traducciones de Shopify'),
+      h('p', { class: 'hint' }, 'En Shopify, con la aplicación Translate & Adapt, exportad las traducciones en CSV y elegid aquí el archivo. Se descarga el mismo, relleno, para importarlo allí.'),
     ];
   });
   async function send(list) {
@@ -479,6 +514,20 @@ export function shopSheet() {
       ]);
     } catch (e) { busy = null; s.refresh(); toast('No se ha podido hacer: ' + e.message, { ms: 7000 }); }
   }
+}
+
+async function translations() {
+  const [file] = await pickFiles('.csv,text/csv');
+  if (!file) return;
+  const { allTexts } = await import('./web.js');
+  const r = fillTranslations(await file.text(), allTexts());
+  if (!r) return toast('No parece el archivo de traducciones de Shopify: le faltan las columnas de idioma y de contenido.', { ms: 7000 });
+  if (!r.langs.length) return toast('El archivo no trae filas en catalán ni en inglés. Añadid antes esos idiomas en Shopify.', { ms: 7000 });
+  openSheet('Traducciones de Shopify', () => [
+    h('p', {}, r.filled ? `${plural(r.filled, 'texto relleno', 'textos rellenos')} en ${r.langs.map((l) => LANG_NAME[l]).join(' y ')}.` : 'No hay nada nuevo que rellenar.', r.same ? ` ${plural(r.same, 'ya estaba', 'ya estaban')} bien.` : ''),
+    r.lost.length ? h('details', { class: 'hint' }, h('summary', {}, `${plural(r.lost.length, 'texto', 'textos')} sin traducción aquí`), h('p', {}, 'Son textos del tema de Shopify, o de productos a los que les falta la descripción en ese idioma. Se quedan vacíos en el archivo.'), h('ul', { class: 'imp-doubts' }, r.lost.slice(0, 40).map((x) => h('li', {}, bare(x).slice(0, 120))))) : null,
+    h('button', { class: 'btn block primary', disabled: !r.filled, onclick: () => download(file.name.replace(/\.csv$/i, '') + '-relleno.csv', new Blob([r.text], { type: 'text/csv' })) }, icon('download'), 'Descargar el archivo relleno'),
+  ]);
 }
 
 async function readFiles(onDone) {

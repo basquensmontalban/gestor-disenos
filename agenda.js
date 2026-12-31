@@ -1,5 +1,6 @@
 // Pestaña Calendario: agenda, mes y ficha de cada evento. Los datos están en calendar.js y la conexión con Google, en gcal.js.
 import * as st from './store.js';
+import { openDiscount } from './rebajas.js';
 import * as c from './calendar.js';
 import * as gc from './gcal.js';
 import * as g from './google.js';
@@ -45,6 +46,7 @@ const SRC = {
   muestra: { what: 'Muestra pedida y sin recibir.', open: 'Ver la muestra', go: (x) => openSample(x.src.id, () => nav.rerender()), act: 'Ha llegado', run: (x, done) => { st.updateSample(x.src.id, { received: st.ymd() }); done?.(); toast('Muestra recibida', { action: 'Deshacer', ms: 6000, onAction: () => st.updateSample(x.src.id, { received: '' }) }); } },
   obra: { what: 'Próximo paso apuntado en la ficha del diseño.', open: 'Ver el diseño', go: (x) => openWork(x.src.id), act: 'Hecho', run: (x, done) => { const w = st.getWork(x.src.id), was = { next: w.next, nextAt: w.nextAt }; st.updateWork(w.id, { next: '', nextAt: '' }); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: () => st.updateWork(w.id, was) }); } },
   prep: { what: 'Sale de un evento con preparación.', open: 'Ver el evento', go: (x) => openEvent(x.src.id, { day: x.src.day }), act: 'Hecho', run: (x, done) => { const e = c.eventsDb.get(x.src.id), was = { ...(e.prepDone || {}) }; c.eventsDb.update(e.id, { prepDone: { ...was, [x.src.day]: st.ymd() } }); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: () => c.eventsDb.update(e.id, { prepDone: was }) }); } },
+  dto: { what: 'Descuento de Números. En las webs de venta los precios no cambian solos: hay que enviarlos o cambiarlos allí el día que empieza y al acabar.', open: 'Ver el descuento', go: (x) => openDiscount(x.src.id) },
   camp: { what: 'Campaña activada en los ajustes del calendario.', open: 'Ajustes del calendario', go: () => openCalendarSettings() },
   campprep: { what: 'Campaña activada en los ajustes del calendario.', open: 'Ajustes del calendario', go: () => openCalendarSettings(), act: 'Hecho', run: (x, done) => { const undo = setCalDone(x.src.key, true); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: undo }); } },
   iva: { what: 'Recordatorio orientativo del plazo. Confirmad con la gestoría qué os toca presentar.', open: 'Ajustes del calendario', go: () => openCalendarSettings(), act: 'Presentado', run: (x, done) => { const undo = setCalDone(x.src.key, true); done?.(); toast('Presentado', { action: 'Deshacer', ms: 6000, onAction: undo }); } },
@@ -151,7 +153,7 @@ export function openEvent(id, { day = '', fresh = false } = {}) {
   const auto = s.auto; s.auto = () => (self ? s.seen() : auto());
   if (fresh) setTimeout(() => s.body.querySelector('input')?.focus(), 250);
 }
-const newEvent = (date = st.ymd()) => openEvent(c.eventsDb.add({ date, who: [] }).id, { fresh: true });
+export const newEvent = (date = st.ymd()) => openEvent(c.eventsDb.add({ date, who: [] }).id, { fresh: true });
 const open = (x) => (x.own ? openEvent(x.ev.id, { day: x.day }) : openAuto(x.key));
 
 // ── Filas ──────────────────────────────────────────────────

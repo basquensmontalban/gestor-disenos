@@ -284,7 +284,7 @@ export function openOutlet(id, { go = 'resumen' } = {}) {
     return [
       firm ? nothing('Esta tienda compra las piezas: dejan de ser vuestras al entregarlas, así que aquí solo salen las que tenga en depósito.') : null,
       l.length ? [h('p', { class: 'muted' }, `${units(st.outletUnits(o))}, ${euro(st.outletValue(o))} a precio de venta.`),
-        h('div', { class: 'list' }, l.map((r) => { const d = st.stillDays(r), old = r.n > 0 && st.outletStale() && d >= st.outletStale(); return h('button', { class: 'row', onclick: () => openStock(r.v.id, again) }, pic(r.v.id),
+        h('div', { class: 'list' }, l.map((r) => { const d = st.stillDays(r), old = r.n > 0 && st.outletStale() && d >= st.outletStale(); return h('button', { class: 'row', 'data-pick': 'v:' + r.v.id, onclick: () => openStock(r.v.id, again) }, pic(r.v.id),
           h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, prodName(r.v.id, r.combo)), h('div', { class: 'row-sub' + (old ? ' bad' : '') }, [r.all ? plural(r.all, 'vendida', 'vendidas') : 'ninguna vendida', !d ? '' : `${plural(d, 'día', 'días')} sin venderse`].filter(Boolean).join(' · '))),
           h('div', { class: 'row-qty' + (r.n < 0 ? ' zero' : '') }, h('b', {}, st.fmtNum(r.n)), h('small', {}, rowMoney(r)))); }))] : firm ? null : empty('box', 'No hay ninguna pieza en la tienda.', 'Con «Llevar» se apunta lo que dejáis.'),
       h('div', { class: 'btn-row', style: 'margin-top:12px' }, h('button', { class: 'btn small primary', onclick: () => deliverSheet(id, { onDone: again }) }, icon('truck'), firm ? 'Venderles' : 'Llevar'), l.length ? [h('button', { class: 'btn small', onclick: () => countSheet(id, 'venta', { onDone: again }) }, 'Han vendido'), h('button', { class: 'btn small', onclick: () => countSheet(id, 'vuelta', { onDone: again }) }, 'Traer de vuelta')] : null),
@@ -438,7 +438,7 @@ function newOutlet(name = '') {
 }
 function shopRow(o) {
   const ph = st.outletPhotos(o.id)[0], n = st.outletUnits(o), debt = st.outletDebt(o), al = st.outletAlerts(o);
-  return h('button', { class: 'row', onclick: () => openOutlet(o.id) }, h('span', { class: 'ficon big' }, h('span', { class: 'ph' }, icon('store')), ph ? thumbImg(ph) : null),
+  return h('button', { class: 'row', 'data-pick': 't:' + o.id, onclick: () => openOutlet(o.id) }, h('span', { class: 'ficon big' }, h('span', { class: 'ph' }, icon('store')), ph ? thumbImg(ph) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, o.name || 'Sin nombre'), h('div', { class: 'row-sub' }, [o.city, st.isFirm(o) ? 'compra las piezas' : n ? `${units(n)} allí` : 'sin piezas', debt ? `debe ${euro(debt)}` : ''].filter(Boolean).join(' · ')),
       h('div', { class: 'badges' }, o.state ? badge(nameIn(STATES, o.state), STATE_CLS[o.state] || '') : null, al.slice(0, 2).map((a) => badge(a.text, 'warn')))));
 }

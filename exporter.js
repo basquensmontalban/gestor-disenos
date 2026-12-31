@@ -30,12 +30,12 @@ const DAY = 864e5;
 
 // ── CSV de obras y productos (con todo, para la copia) ─────
 function worksCsv() {
-  const head = ['Código', 'Nombre', 'Tipo', 'Autor', 'Encargado', 'Estado', 'Destino', 'Tienda o personal', 'Fecha de creación', 'Temática', 'Estilo', 'Colección', 'Etiquetas', 'Próximo paso', 'Revisar', 'Descripción interna', 'Descripción (castellano)', 'Descripción (catalán)', 'Notas', 'Preguntas en la calle', 'Campos del tipo'];
+  const head = ['Código', 'Nombre', 'Tipo', 'Autor', 'Encargado', 'Estado', 'Destino', 'Tienda o personal', 'Fecha de creación', 'Temática', 'Estilo', 'Colección', 'Etiquetas', 'Próximo paso', 'Revisar', 'Descripción interna', 'Descripción (castellano)', 'Descripción (catalán)', 'Descripción (inglés)', 'Notas', 'Preguntas en la calle', 'Campos del tipo'];
   const lines = [head.map(q).join(';')];
   for (const w of st.works()) {
     const type = st.getType(w.type);
     const fields = (type?.workFields || []).filter((f) => w.fields?.[f.id] !== undefined && w.fields?.[f.id] !== '').map((f) => `${f.label}: ${[].concat(w.fields[f.id]).join(', ')}`).join(' | ');
-    lines.push([w.code, w.name, type?.name, st.personNames(w.authors), st.personNames(w.owners), w.state, nameOf(DESTS, w.dest), nameOf(SELL, w.sell), w.date, (w.themes || []).join(', '), (w.styles || []).join(', '), w.collection, (w.tags || []).join(', '), w.next, w.review?.on ? w.review.note || 'sí' : '', w.descInt, w.descEs, w.descCa, w.notes, st.askCount(w.id), fields].map(q).join(';'));
+    lines.push([w.code, w.name, type?.name, st.personNames(w.authors), st.personNames(w.owners), w.state, nameOf(DESTS, w.dest), nameOf(SELL, w.sell), w.date, (w.themes || []).join(', '), (w.styles || []).join(', '), w.collection, (w.tags || []).join(', '), w.next, w.review?.on ? w.review.note || 'sí' : '', w.descInt, w.descEs, w.descCa, w.descEn, w.notes, st.askCount(w.id), fields].map(q).join(';'));
   }
   return '﻿' + lines.join('\r\n');
 }
@@ -210,7 +210,7 @@ export async function catalogHtml({ scope = 'all', typeId = '', prices = true, c
     const vs = st.variantsOf(w.id);
     const vrows = vs.map((v) => {
       const m = costs ? st.worstMargin(v) : null;
-      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(st.rangeText(v))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
+      return `<tr><td><b>${esc(v.code)}</b></td><td>${esc([v.supportName, v.label].filter(Boolean).join(' · '))}</td><td>${esc(st.menuName('variantStates', v.state))}</td><td>${esc(v.onDemand ? 'bajo demanda' : v.qty ?? '')}</td>${prices ? `<td style="text-align:right">${esc(((r) => (r ? `${st.rangeText(v)} → ${[...new Set(r.now)].map((x) => st.fmtMoney(x)).join(' a ')}` : st.rangeText(v)))(st.saleRange(v)))}</td>` : ''}${costs ? `<td style="text-align:right">${esc(m ? st.fmtMoney(m.cost) : '')}</td><td style="text-align:right">${esc(m ? `${st.fmtMoney(m.margin)} (${m.pct} %)` : '')}</td>` : ''}</tr>`;
     }).join('');
     const vhead = `<tr><th>Código</th><th>Producto</th><th>Estado</th><th>Cantidad</th>${prices ? `<th>Precio${s.priceWithVat ? ' (con IVA)' : ' (sin IVA)'}</th>` : ''}${costs ? '<th>Costes</th><th>Margen</th>' : ''}</tr>`;
     const imgTag = img ? `<img src="${img}" alt="" width="${forDocs ? 180 : 220}" style="max-width:${forDocs ? 180 : 220}px;height:auto">` : '';
@@ -218,7 +218,7 @@ export async function catalogHtml({ scope = 'all', typeId = '', prices = true, c
     parts.push(`<div class="obra">
 <h2>${esc(w.code || '')} · ${esc(st.workTitle(w))}</h2>
 <table class="lay"><tr>${img ? `<td class="ph" width="${forDocs ? 190 : 230}">${imgTag}</td>` : ''}<td>${factsHtml}</td></tr></table>
-${w.descEs ? paras(w.descEs) : ''}${w.descCa ? `<p><i>Català:</i></p>${paras(w.descCa)}` : ''}
+${w.descEs ? paras(w.descEs) : ''}${w.descCa ? `<p><i>Català:</i></p>${paras(w.descCa)}` : ''}${w.descEn ? `<p><i>English:</i></p>${paras(w.descEn)}` : ''}
 ${vs.length ? `<table class="vt">${vhead}${vrows}</table>` : ''}
 </div>`);
   }

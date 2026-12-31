@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.25.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.29.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 63 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
+8. Espera a que termine la barra de subida. Deben aparecer 73 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -189,12 +189,68 @@ Cada imagen de una ilustración lleva su fase: Lápiz, Línea, Acuarela, Foto co
 - **De qué fase sale cada producto**: en la ficha del producto, el primer dato. Por ejemplo, la lámina de la línea y la camiseta de la acuarela. Los siguientes de ese tipo salen con la misma fase, y la web usa primero la foto de esa fase y no enseña los dibujos de las otras.
 - **Fases nuevas**: Ajustes → Fases de las imágenes. Ahí se elige también qué tipos de obra las usan y si se guarda el original de los dibujos además de la foto reducida.
 
+### Cambiar varios a la vez
+
+Funciona en Diseños (galería y tabla), Números, Existencias, Materiales, Proveedores, Ventas, Gastos, Encargos, Muestras, Tiendas, Listas, los productos de un diseño, las variantes de un producto y la lista de la tienda online.
+
+- **Ctrl** (Cmd en Mac) y clic: elige o quita de uno en uno.
+- **Mayús** y clic: elige todos los que hay entre el último que tocaste y ese.
+- **En el móvil**: mantén pulsado uno y después toca los demás. También vale el botón «Elegir varios» de arriba a la derecha.
+- **Ctrl + A** elige todos los de la lista y **Esc** quita la selección. Puedes buscar o filtrar entre medias: lo elegido se conserva.
+
+Abajo sale cuántos hay elegidos. Con **Editar** se abre la ficha común:
+
+- Lo que coincide en todos sale con su valor. Lo que no, dice **VARIOS**, con los valores que hay y cuántos tienen cada uno.
+- En temática, estilo, etiquetas, autores o canales, los que solo tienen algunos salen con «2 de 5». Al tocarlos se ponen en todos; al tocarlos otra vez, se quitan de todos.
+- Lo que no toques se queda como está en cada uno.
+- Nada se guarda hasta pulsar **Aplicar**, y después hay unos segundos para deshacerlo todo de una vez.
+- Si eliges cosas de tipos distintos, solo salen las casillas que tienen todas.
+- Desde varios diseños se llega a la ficha común de sus productos, y se puede crear el mismo producto en todos.
+- En un producto con variantes, el precio y el coste se ponen en todas sus variantes.
+
+En las listas con casillas, Mayús marca todas las que hay entre dos.
+
 ### Números
 
 Tabla con todos los productos: precio, costes, margen por canal y escalabilidad. Se ordena tocando las cabeceras.
 El botón de descarga guarda un CSV **interno** (lleva costes y márgenes: no es para subir a la tienda).
 
 Las pestañas **Existencias**, **Muestras**, **Proveedores**, **Números**, **Economía**, **Calendario**, **Listas**, **Tiendas** y **Web** se pueden ocultar y cambiar de orden en cada aparato (Ajustes › Pestañas). En el móvil se ven las cuatro primeras y las demás están en **Más**.
+
+### Descuentos y cambios de precio
+
+En **Números › Descuentos** (también en Ajustes › Descuentos):
+
+- **A qué**: a todo, a un tipo de artículo (todas las láminas, por ejemplo) o a productos sueltos. También se pone desde la ficha de un producto, en «Precio y margen», o eligiendo varios y pulsando Editar.
+- **Cuánto**: en porcentaje o en euros, con redondeo si queréis.
+- **Cuándo y dónde**: con fecha de inicio y de fin, y en todos los canales o solo en algunos. En las tiendas físicas solo se aplica si las elegís, porque allí el precio está acordado.
+- Si a un producto le tocan varios, vale el más concreto: el suyo, luego el de su tipo y luego el general. No se suman. Con «Fuera de los descuentos generales», un producto solo tiene el suyo.
+- El precio de la ficha no cambia: al acabar, todo vuelve a su precio. En la web sale el de antes tachado, y las ventas y los márgenes cuentan con el rebajado.
+- Avisa si con el descuento se pierde dinero, y si en los 30 días anteriores hubo un precio más bajo: la ley (artículo 20 de la Ley 7/1996) pide que el precio tachado sea el más bajo de esos 30 días. Solo sabe los precios que se han apuntado en la app.
+- **Los precios de Shopify, Etsy o LaTostadora no cambian solos.** El día que empieza y el último salen en el Calendario. Para Shopify, los productos quedan «Con cambios» y el archivo lleva los dos precios (`Price` y `Compare-at price`). En los productos bajo demanda el precio es del proveedor y hay que cambiarlo allí.
+
+**Cambiar precios** sube o baja los de la lista (o los elegidos) en porcentaje o en euros, o calcula el precio que deja el margen que digáis en el canal que menos deja. Antes de aplicarlo se ve cómo queda cada uno, y se puede deshacer.
+
+### La web en castellano, catalán e inglés
+
+- Los textos de todas las páginas, el menú, los botones y las palabras más habituales de los productos ya vienen traducidos. Conviene que los repaséis: son una propuesta. En la web se cambia de idioma con **ES, CA, EN**, y al tocar un texto salen los tres.
+- **Web › Idiomas** dice qué falta en cada uno. Si cambiáis el castellano de un texto, su traducción de fábrica deja de usarse y queda por traducir; si ya la habíais escrito vosotros, queda por repasar.
+- **Palabras de los productos**: materiales, colores, cuidados… Se traducen una vez y valen para todos.
+- Cada diseño tiene su descripción en los tres idiomas y, si hace falta, su nombre en catalán y en inglés.
+- **En Shopify**, los idiomas van con su aplicación gratuita Translate & Adapt: se exportan de allí las traducciones en CSV, se abren en «Rellenar las traducciones de Shopify» (Web › Enviar a la tienda) y se importa el archivo que devuelve.
+
+### Textos con Claude
+
+En un diseño (Descripciones › Escribirlas con Claude), eligiendo varios y pulsando Editar, o en Web › Idiomas: se copia el encargo, se pega en un chat con Claude con la lámina de fotos que se descarga ahí mismo, y se pega aquí la respuesta. Antes de guardar se ve y se corrige todo, y se puede deshacer. No lleva precios, costes, notas ni nombres vuestros, pero sí la descripción interna. El tono se cambia ahí mismo y se guarda.
+
+### Completar lo que falta
+
+En **Diseños** sale cuántos datos faltan: precio, coste, foto, descripción en cada idioma, sección, medidas y peso. Al tocar uno, se rellenan seguidos con Intro.
+
+### Buscar en todo y vistas guardadas
+
+- **Buscar en todo**: con **Control + K** (Cmd + K en Mac) o la lupa de arriba, desde cualquier pestaña. Encuentra diseños, productos, proveedores, tiendas, ventas, gastos, encargos, listas, eventos, descuentos, muestras, materiales y ajustes, aunque falten tildes o haya una errata. También hace cosas: «nuevo diseño», «apuntar una venta», «nueva tarea»… Se mueve con las flechas y se abre con Intro.
+- **Vistas guardadas**: en Diseños, al poner filtros sale «Guardar vista». Quedan arriba, a un toque, para los dos. Se ordenan arrastrando y se cambian en Ajustes › Vistas guardadas. Hay un filtro nuevo, «Publicación», para vistas como «Láminas sin publicar».
 
 ### Existencias
 
@@ -546,7 +602,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 63; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 73; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.13.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.

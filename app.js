@@ -1,5 +1,10 @@
 // Arranque, pestañas y pantalla principal «Diseños» (galería, filtros, bandeja «Por ordenar» y «Revisar»).
+import { lev, initSearch } from './buscador.js';
+import { views, saveView, viewsList, sameView } from './vistas.js';
+import { openGaps, lackCount } from './completar.js';
 import * as st from './store.js';
+import { startPick } from './masivo.js';
+import { clearPick } from './pick.js';
 import * as g from './google.js';
 import { D, loadDevice, setDevice, setDeviceIn, onDeviceChange, tabOrder } from './device.js';
 import { DESTS, SELL } from './types.js';
@@ -32,22 +37,7 @@ let query = '';
 let onlyReview = false;
 let refill = null;    // vuelve a pintar solo los resultados (para no perder el foco del buscador)
 
-// ── Búsqueda que perdona tildes y erratas ──────────────────
-function lev(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    let best = i;
-    for (let j = 1; j <= b.length; j++) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (cur[j] < best) best = cur[j];
-    }
-    if (best > max) return max + 1;
-    prev = cur;
-  }
-  return prev[b.length];
-}
+// ── Búsqueda dentro de Diseños ─────────────────────────────
 const hayCache = new Map();
 function hayOf(w) {
   const c = hayCache.get(w.id);
@@ -70,16 +60,16 @@ function matchesQuery(w, tokens) {
 }
 
 // ── Filtros ────────────────────────────────────────────────
-const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag', 'prod'];
+const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag', 'prod', 'pub'];
 const noFilters = () => Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : '']));
 // Los filtros puestos, con palabras (para avisar de que no se está viendo todo).
-function filterNames() {
-  const f = D.filters;
+function filterNames(f = D.filters) {
   return [f.mine && D.person && 'Lo mío', f.author && (st.person(f.author)?.name || 'Autor'), f.state, f.dest && (f.dest === '-' ? 'Sin destino' : destName(f.dest)),
-    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod)].filter(Boolean);
+    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod), f.pub && PUB[f.pub]].filter(Boolean);
 }
 const prodKinds = () => { const m = new Map(); for (const t of st.types()) if (!D.typeTab || t.id === D.typeTab) for (const x of t.supports || []) if (!x.hidden && !m.has(x.name)) m.set(x.name, x.name); return [...m.keys()]; };
 const prodName = (x) => (x === '-' ? 'Sin productos' : `Con ${x.toLowerCase()}`);
+const PUB = { no: 'Sin publicar', si: 'Publicados' };
 const activeFilters = () => F_KEYS.filter((k) => D.filters[k]).length + (onlyReview ? 1 : 0);
 // Obras de las que aún no se ha decidido nada que vender (las que ya tienen destino no cuentan).
 const noProducts = (w) => !w.dest && !st.variantsOf(w.id).length;
@@ -96,7 +86,9 @@ function passes(w, { type = true, personal = false } = {}) {
   if (f.theme && !(w.themes || []).includes(f.theme)) return false;
   if (f.collection && w.collection !== f.collection) return false;
   if (f.tag && !(w.tags || []).includes(f.tag)) return false;
-  if (f.prod && (f.prod === '-' ? !noProducts(w) : !st.variantsOf(w.id).some((v) => v.supportName === f.prod))) return false;
+  if (f.prod === '-' && !noProducts(w)) return false;
+  // Producto y publicación van juntos: «Láminas sin publicar» son las que tienen una lámina que no está publicada.
+  if ((f.prod && f.prod !== '-') || f.pub) if (!st.variantsOf(w.id).some((v) => (!f.prod || f.prod === '-' || v.supportName === f.prod) && (!f.pub || (f.pub === 'si' ? v.state === 'Publicada' : !['Publicada', 'Retirada'].includes(v.state))))) return false;
   return true;
 }
 const SORTS = {
@@ -129,16 +121,30 @@ function filterSheet() {
       opt('Destino', 'dest', [['-', 'Sin decidir'], ...DESTS.filter((d) => d[0])]),
       opt('Tienda o personal', 'sell', [...SELL, ['-', 'Sin decidir']], 'Todas menos las personales'),
       opt('Productos', 'prod', [['-', 'Sin productos todavía'], ...prodKinds().map((x) => [x, prodName(x)])], 'Todas'),
+      opt('Publicación', 'pub', [['no', 'Con productos sin publicar'], ['si', 'Con productos publicados']], 'Todas'),
       opt('Temática', 'theme', uniq(ws.flatMap((w) => w.themes || [])).map((x) => [x, x])),
       opt('Colección', 'collection', uniq(ws.map((w) => w.collection)).map((x) => [x, x])),
       opt('Etiqueta', 'tag', (st.S.settings.tags || []).map((x) => [x, x])),
       field('Orden', select([['recent', 'Lo último que se ha tocado'], ['created', 'Las más nuevas'], ['asks', 'Las más preguntadas en la calle'], ['code', 'Por código'], ['name', 'Por nombre']], D.sort, { onchange: (e) => setDevice({ sort: e.target.value }) })),
       wide ? field('Vista', select([['cards', 'Tarjetas'], ['table', 'Tabla']], D.view, { onchange: (e) => setDevice({ view: e.target.value }) })) : null,
+      activeFilters() && !views().some((v) => sameView(v, curView())) ? h('button', { class: 'btn block', onclick: () => { s.close(); saveView(curView(), suggestName()); } }, icon('star'), 'Guardar como vista') : null,
+      views().length ? h('button', { class: 'linkbtn', onclick: viewsSheet }, 'Vistas guardadas') : null,
       h('button', { class: 'btn block', disabled: !activeFilters(), onclick: () => { onlyReview = false; setDevice({ filters: noFilters() }); s.close(); } }, 'Quitar todos los filtros'),
       h('button', { class: 'btn block primary', onclick: () => s.close() }, 'Listo'),
     ];
   });
 }
+
+// ── Vistas guardadas ───────────────────────────────────────
+const curView = () => ({ filters: D.filters, typeTab: D.typeTab, sort: D.sort, query, review: onlyReview });
+const viewWords = (v) => [v.typeTab && (st.getType(v.typeTab)?.short || st.getType(v.typeTab)?.name), ...filterNames(v.filters || {}), v.review && 'Revisar', v.query && `«${v.query}»`].filter(Boolean).join(' + ') || 'Todo';
+const suggestName = () => { const f = D.filters, l = filterNames().filter((x) => !(f.pub && f.prod && f.prod !== '-' && [PUB[f.pub], prodName(f.prod)].includes(x))); if (f.pub && f.prod && f.prod !== '-') l.unshift(`${f.prod} ${PUB[f.pub].toLowerCase()}`); return l.join(', ') || query.trim() || (D.typeTab ? st.getType(D.typeTab)?.name : '') || ''; };
+function useView(v) {
+  const off = sameView(v, curView());
+  query = off ? '' : v.query || ''; onlyReview = off ? false : !!v.review;
+  setDevice({ filters: { ...noFilters(), ...(off ? {} : v.filters) }, typeTab: off ? '' : v.typeTab || '', ...(off ? {} : { sort: v.sort || D.sort }) });
+}
+function viewsSheet() { const s = openSheet('Vistas guardadas', () => viewsList(() => s.refresh(), viewWords)); }
 
 // ── Galería ────────────────────────────────────────────────
 const destName = (d) => DESTS.find((x) => x[0] === d)?.[1] || '';
@@ -148,7 +154,7 @@ function card(w) {
   const authors = (w.authors || []).map(st.person).filter(Boolean);
   const asks = st.askCount(w.id);
   const prods = [...new Set(st.variantsOf(w.id).map((v) => v.supportName))];
-  return h('div', { class: 'wcard' + (currentWorkId() === w.id ? ' sel' : ''), role: 'button', tabindex: '0', onclick: () => openWork(w.id), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openWork(w.id); } },
+  return h('div', { class: 'wcard' + (currentWorkId() === w.id ? ' sel' : ''), role: 'button', tabindex: '0', 'data-pick': 'w:' + w.id, onclick: () => openWork(w.id), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openWork(w.id); } },
     h('div', { class: 'wphoto' }, h('span', { class: 'ph' }, type?.icon || '🖼️'), cover ? thumbImg(cover) : null,
       D.askButton ? h('button', { class: 'wask' + (asks ? ' has' : ''), title: 'Me han preguntado por esta obra', 'aria-label': `Me han preguntado por ${st.workTitle(w)}${asks ? ' (' + asks + ')' : ''}`,
         onclick: (e) => { e.stopPropagation(); plusOne(w.id); } }, icon('msg'), asks ? h('b', {}, String(asks)) : null, '+1')
@@ -166,7 +172,7 @@ function tableView(list) {
     h('thead', {}, h('tr', {}, ['', 'Código', 'Nombre', 'Tipo', 'Autor', 'Estado', 'Destino', 'Tienda', 'Productos', 'Próximo paso'].map((t) => h('th', {}, t)))),
     h('tbody', {}, list.map((w) => {
       const cover = st.coverOf(w);
-      return h('tr', { onclick: () => openWork(w.id) },
+      return h('tr', { 'data-pick': 'w:' + w.id, onclick: () => openWork(w.id) },
         h('td', {}, cover ? [h('span', { class: 'ph' }), thumbImg(cover)] : null),
         h('td', {}, h('b', {}, w.code || '—'), w.review?.on ? ' ⚑' : ''),
         h('td', {}, st.workTitle(w)),
@@ -185,7 +191,7 @@ function renderWorks(main) {
   const q = h('input', { type: 'search', placeholder: 'Buscar por nombre, código, temática…', value: query, autocomplete: 'off', enterkeyhint: 'search' });
   const results = h('div');
   const nf = activeFilters();
-  const inboxN = st.inbox().length;
+  const inboxN = st.inbox().length, lackN = lackCount();
   const reviewN = all.filter((w) => (D.filters.sell === 'no' || !st.isPersonal(w)) && (w.review?.on || w.imported)).length;
   const counted = all.filter((w) => passes(w, { type: false }));
   const typeChip = (id, text) => h('button', { class: 'chip' + ((D.typeTab || '') === id ? ' on' : ''), onclick: () => setDevice({ typeTab: id }) },
@@ -236,10 +242,13 @@ function renderWorks(main) {
       h('button', { class: 'icon-btn' + (nf ? ' on' : ''), 'aria-label': 'Filtros y orden', title: 'Filtros y orden', onclick: filterSheet }, icon('filter'), nf ? h('span', { class: 'dot' }) : null)),
     h('div', { class: 'chips' }, typeChip('', 'Todos'), st.types().map((t) => typeChip(t.id, `${t.icon || ''} ${t.short || t.name}`.trim()))),
     sellChips.length ? h('div', { class: 'chips sellchips' }, sellChips) : null,
+    views().length ? h('div', { class: 'chips viewchips' }, icon('star'), views().map((v) => { const x = sameView(v, curView()); return h('button', { class: 'chip' + (x ? ' on' : ''), 'aria-pressed': String(x), title: viewWords(v), onclick: () => useView(v) }, v.name); }), h('button', { class: 'linkbtn', onclick: viewsSheet }, 'Ordenar')) : null,
     names.length ? h('div', { class: 'strip soft filtered' }, icon('filter'), h('span', {}, names.length > 1 ? 'Filtros puestos: ' : 'Filtro puesto: ', h('b', {}, names.join(' + ')), `. Se ven ${ofType.filter((w) => passes(w)).length} de ${ofType.length}`),
-      h('button', { class: 'linkbtn', onclick: () => setDevice({ filters: noFilters() }) }, names.length > 1 ? 'Quitar los filtros' : 'Quitar el filtro')) : null,
+      h('button', { class: 'linkbtn', onclick: () => setDevice({ filters: noFilters() }) }, names.length > 1 ? 'Quitar los filtros' : 'Quitar el filtro'),
+      views().some((v) => sameView(v, curView())) ? null : h('button', { class: 'linkbtn', onclick: () => saveView(curView(), suggestName()) }, 'Guardar vista')) : null,
     D.filters.prod === '-' && bare ? h('button', { class: 'strip', onclick: () => bulkProducts({ typeId: D.typeTab }) }, icon('grid'), 'Crear un producto en varias obras', h('small', {}, 'Todas de una vez')) : null,
     scanCount() ? h('button', { class: 'strip', onclick: resumeScans }, icon('images'), 'Escaneos por pasar a ficha', h('small', {}, scanCount() === 1 ? '1 imagen · Seguir' : `${scanCount()} imágenes · Seguir`)) : null,
+    lackN ? h('button', { class: 'strip', onclick: openGaps }, icon('edit'), 'Completar lo que falta', h('small', {}, `${lackN} ${lackN === 1 ? 'dato' : 'datos'}`)) : null,
     inboxN ? h('button', { class: 'strip', onclick: openInbox }, icon('inbox'), 'Por ordenar', h('small', {}, inboxN === 1 ? '1 captura' : `${inboxN} capturas`)) : null,
     reviewN || onlyReview ? h('button', { class: 'strip warn', onclick: () => { onlyReview = !onlyReview; rerender(); } }, icon('flag'),
       onlyReview ? 'Viendo solo lo marcado «revisar»' : 'Revisar', h('small', {}, onlyReview ? 'Ver todo' : String(reviewN))) : null,
@@ -303,6 +312,7 @@ function rerender() {
 }
 function setTab(t) {
   tab = tabOn(t) ? t : 'works';
+  clearPick();
   closeAll();
   render();
   scrollTo(0, 0);
@@ -384,7 +394,7 @@ function handleUrlActions() {
   if (action === 'pregunta') setTimeout(askFromShortcut, 300);
 }
 
-Object.assign(nav, { render, rerender, setTab, openSettings, openWork, scheduleSync, applyChrome });
+Object.assign(nav, { render, rerender, setTab, openSettings, openWork, scheduleSync, applyChrome, viewWords });
 
 async function start() {
   const res = g.handleRedirect();
@@ -412,6 +422,8 @@ async function start() {
   };
 
   applyChrome();
+  startPick();
+  initSearch();
   st.onChange(({ local }) => { rerender(); if (local) scheduleSync(); clearTimeout(fixedT); fixedT = setTimeout(st.runFixed, 1500); });
   st.runFixed();
   onDeviceChange(() => { applyChrome(); rerender(); scheduleSync(); });

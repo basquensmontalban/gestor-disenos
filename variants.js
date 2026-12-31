@@ -74,7 +74,7 @@ export function priceTable(vid, refresh) {
     const m = h('small'), paint = () => { const x = st.comboOf(st.getVariant(vid), c.key), w = x && !x.off && st.worstMargin(st.asCombo(st.getVariant(vid), c.key)); m.className = w ? w.level : ''; m.textContent = x?.off ? 'no se hace' : w ? `margen ${st.fmtMoney(w.margin)} (${w.pct} %)` : 'falta el precio'; };
     const cell = (key, label) => { const i = numInput(show(c[key]), { 'aria-label': `${label} de ${c.label}` }); i.addEventListener('change', () => { st.editCombo(vid, c.key, { [key]: read(i) }); paint(); }); return h('div', { class: 'inline', 'data-l': label }, i, h('span', { class: 'unit' }, '€')); };
     paint();
-    return h('div', { class: 'crow' + (c.off ? ' off' : '') }, h('label', { class: 'cname' }, h('input', { type: 'checkbox', checked: !c.off, 'aria-label': `Se hace ${c.label}`, onchange: (e) => { st.editCombo(vid, c.key, { off: !e.target.checked }); refresh(); } }), h('span', {}, c.label, m)),
+    return h('div', { class: 'crow' + (c.off ? ' off' : ''), 'data-pick': `c:${vid}~${c.key}` }, h('label', { class: 'cname' }, h('input', { type: 'checkbox', checked: !c.off, 'aria-label': `Se hace ${c.label}`, onchange: (e) => { st.editCombo(vid, c.key, { off: !e.target.checked }); refresh(); } }), h('span', {}, c.label, m)),
       c.off ? null : [cell('price', 'Precio'), cell('costMat', 'Coste')]);
   };
   const box = h('div', { class: 'ctable' });

@@ -1,5 +1,7 @@
 // Ajustes: cuenta, este aparato, personas, listas, números, fotos, copias de seguridad y papelera.
 import * as st from './store.js';
+import { views, viewsList } from './vistas.js';
+import { discountsList } from './rebajas.js';
 import * as g from './google.js';
 import { D, setDevice, setDeviceIn, resetDevice, tabOrder } from './device.js';
 import { VERSION } from './version.js';
@@ -33,7 +35,8 @@ const PAGES = () => {
       ['papelera', 'trash', 'Papelera', n ? `${n} por vaciar` : 'Vacía']]],
     ['Cómo se ve', [
       ['aparato', 'gear', 'Este aparato', [ppl.find((p) => p.id === D.person)?.name, D.name].filter(Boolean).join(' · ') || 'Quién eres, tema y letra'],
-      ['pestanas', 'grid', 'Pestañas', `${on + 2} a la vista`]]],
+      ['pestanas', 'grid', 'Pestañas', `${on + 2} a la vista`],
+      ['vistas', 'filter', 'Vistas guardadas', views().map((v) => v.name).join(', ') || 'Filtros de Diseños a un toque']]],
     ['Vuestros datos', [
       ['menus', 'filter', 'Menús y listas', 'Opciones, etiquetas, temáticas, categorías…'],
       ['listas', 'list', 'Listas', secNames()],
@@ -42,6 +45,7 @@ const PAGES = () => {
       ['personas', 'star', 'Personas', ppl.map((p) => p.name).join(' y ') || 'Nadie todavía']]],
     ['Dinero y venta', [
       ['numeros', 'table', 'Números', S.hourRate ? `${st.fmtMoney(S.hourRate)}/h, reserva ${st.fmtNum(S.reserve || 0)} %` : 'Falta la tarifa por hora'],
+      ['descuentos', 'euro', 'Descuentos', st.allDiscounts().filter((d) => st.discountPhase(d) === 'activo').map((d) => `${st.discountText(d)} ${d.name}`.trim()).join(', ') || 'Ninguno en marcha'],
       ['canales', 'euro', 'Canales de venta', (S.channels || []).join(', ')],
       ['existencias', 'box', 'Existencias', `Avisa cuando quedan ${S.lowStock ?? 2} o menos`],
       ['fisicas', 'store', 'Tiendas físicas', S.outletStale === 0 ? 'Sin avisos de piezas paradas' : `Avisa a los ${st.outletStale()} días sin vender`],
@@ -76,20 +80,24 @@ export function openSettings(id, find) {
 }
 const own = (x) => [...x.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
 // El buscador lee las propias páginas: todo lo que haya en ellas se puede encontrar.
-function results(t) {
+function entries() {
   const out = [];
   for (const [id, ic, title, sub] of PAGES().flatMap((x) => x[1])) {
     const seen = new Set();
-    if (st.norm(title + ' ' + sub).includes(t)) out.push([id, ic, title, 'Página']);
+    out.push([id, ic, title, 'Página', undefined, st.norm(title + ' ' + sub)]);
     const box = h('div', {}, pageOf(id));
     for (const el of box.querySelectorAll('.lbl, .toggle > span:first-child, .row-title, h3, .btn, .linkbtn')) {
       const name = own(el), hint = el.querySelector('small')?.textContent || el.parentElement?.querySelector('.hint, .row-sub')?.textContent || '';
-      if (!name || name === title || seen.has(name) || !st.norm(name + ' ' + hint).includes(t)) continue;
-      seen.add(name); out.push([id, ic, name, title, name]);
+      const txt = st.norm(name + ' ' + hint);
+      if (!name || name === title || seen.has(name + txt)) continue;
+      seen.add(name + txt); out.push([id, ic, name, title, name, txt]);
     }
   }
-  return out.slice(0, 30);
+  return out;
 }
+const results = (t, list = entries()) => { const seen = new Set(); return list.filter((x) => { const k = `${x[0]}|${x[2]}`; if (!x[5].includes(t) || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30); };
+// Para el buscador general: se prepara una vez y se pregunta muchas.
+export const settingsFinder = () => { const list = entries(); return (t) => results(t, list).map(([id, , title, where, find]) => ({ id, title, where, find })); };
 export function renderSettings(main) {
   const w = shownWide = wide();
   const q = h('input', { type: 'search', placeholder: 'Buscar un ajuste…', value: search, autocomplete: 'off' });
@@ -253,6 +261,9 @@ function pageOf(id) {
         field('En naranja desde', pctInput('marginMid'), 'Por debajo, en rojo')),
       field('Umbral para la tienda propia', goalI, 'Unidades al mes, tres meses seguidos. Sale en Economía'),
     ),
+
+    vistas: () => card('', viewsList(() => nav.rerender(), (v) => nav.viewWords(v))),
+    descuentos: () => card('', discountsList(() => nav.rerender())),
 
     canales: () => card('',
       h('p', { class: 'muted' }, 'Dónde se vende, con su comisión y su envío. Entran en el margen y en Economía.'),

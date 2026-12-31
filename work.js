@@ -1,4 +1,5 @@
 // Ficha de una obra: datos comunes, sus productos, campos del tipo, fotos, archivos, textos e historial.
+import { openWriter } from './redactar.js';
 import { workListBlock } from './listas.js';
 import { itemsOfWork } from './todo.js';
 import * as st from './store.js';
@@ -256,10 +257,15 @@ export function openWork(id) {
       t.addEventListener('change', () => save({ [key]: t.value.trim() }));
       return t;
     };
+    const line = (key) => { const t = inp({ value: w[key] || '', placeholder: w.name || '' }); t.addEventListener('change', () => save({ [key]: t.value.trim() })); return t; };
     const textos = section('textos', 'Descripciones', null,
       field('Interna', area('descInt', 'Historia de la pieza, proceso, qué aprendisteis…')),
       field('Para la venta (castellano)', area('descEs')),
-      field('Para la venta (catalán)', area('descCa')));
+      field('Para la venta (catalán)', area('descCa')),
+      field('Para la venta (inglés)', area('descEn')),
+      h('div', { class: 'grid2' }, field('Nombre en catalán', line('nameCa')), field('Nombre en inglés', line('nameEn'))),
+      h('p', { class: 'hint' }, 'El nombre, solo si cambia de un idioma a otro.'),
+      h('button', { class: 'btn small', onclick: () => openWriter([id], { done: () => s.refresh(true) }) }, icon('edit'), 'Escribirlas con Claude'));
     const notas = section('notas', 'Notas', null, area('notes'));
     const nAsks = st.askCount(id);
     const nList = itemsOfWork(id).filter((x) => !x.done).length;

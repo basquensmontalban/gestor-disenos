@@ -147,7 +147,7 @@ export function openSale(id, onChange) {
   quiet(s, () => self);
 }
 
-function newSale() {
+export function newSale() {
   const done = () => nav.rerender();
   const make = (vid) => { const x = st.addSale({ variantId: vid }); openSale(x.id, done); };
   const p = openSheet('Nueva venta', () => [
@@ -215,7 +215,7 @@ export function openExpense(id, onChange) {
   } });
   quiet(s, () => self);
 }
-const newExpense = () => openExpense(st.addExpense().id, () => nav.rerender());
+export const newExpense = () => openExpense(st.addExpense().id, () => nav.rerender());
 
 // ── Gráfico del año ────────────────────────────────────────
 function niceTop(max) {
@@ -329,14 +329,14 @@ const amountEl = (x) => h('div', { class: 'row-qty' }, x.amount === null ? badge
 function saleRow(x) {
   const w = st.getWork(x.workId);
   const cover = w ? st.coverOf(w) : null;
-  return h('button', { class: 'row', onclick: () => openSale(x.id, () => nav.rerender()) },
+  return h('button', { class: 'row', 'data-pick': 's:' + x.id, onclick: () => openSale(x.id, () => nav.rerender()) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('euro')), cover ? thumbImg(cover) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, (x.units > 1 ? x.units + ' × ' : '') + saleName(x)),
       h('div', { class: 'row-sub' }, [day(x.date), st.soldAt(x), x.order ? 'pedido ' + x.order : '', x.owed ? 'sin cobrar' : ''].filter(Boolean).join(' · '))), amountEl(x));
 }
 function expenseRow(x) {
   const ph = x.sample ? st.samplePhotos(x.id)[0] : st.receiptsOf(x.id)[0];
-  return h('button', { class: 'row', onclick: () => (x.sample ? openSample(x.id, () => nav.rerender()) : openExpense(x.id, () => nav.rerender())) },
+  return h('button', { class: 'row', 'data-pick': (x.sample ? 'u:' : 'g:') + x.id, onclick: () => (x.sample ? openSample(x.id, () => nav.rerender()) : openExpense(x.id, () => nav.rerender())) },
     h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon(x.sample ? 'shirt' : 'file')), ph ? thumbImg(ph) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.concept || x.supplier || catName(x.cat)),
       h('div', { class: 'row-sub' }, [day(x.date), x.sample ? 'viene de Muestras' : catName(x.cat), x.owed ? 'sin pagar' : x.fixedId ? 'gasto fijo' : '', x.concept ? x.supplier : '', st.payerName(x.paidBy)].filter(Boolean).join(' · '))), amountEl(x));
@@ -345,7 +345,7 @@ function expenseRow(x) {
 // Lo que falta por pagar, arriba de los gastos y sea del mes que sea.
 function toPay() {
   const l = st.owedExpenses();
-  return !l.length ? null : h('section', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'cardhead' }, h('h3', {}, 'Por pagar'), h('b', {}, euro(sum(l, (x) => x.amount)))), l.map((x) => { const late = x.payAt && x.payAt < st.ymd(); return h('div', { class: 'row crow' },
+  return !l.length ? null : h('section', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'cardhead' }, h('h3', {}, 'Por pagar'), h('b', {}, euro(sum(l, (x) => x.amount)))), l.map((x) => { const late = x.payAt && x.payAt < st.ymd(); return h('div', { class: 'row crow', 'data-pick': 'g:' + x.id },
     h('button', { class: 'crow-main', style: 'padding-left:12px', onclick: () => openExpense(x.id, () => nav.rerender()) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, x.concept || x.supplier || catName(x.cat)), h('div', { class: 'row-sub' + (late ? ' bad' : '') }, x.payAt ? `${late ? 'había que pagarlo' : 'hay que pagarlo'} el ${day(x.payAt)}` : 'sin fecha de pago')), amountEl(x)),
     h('button', { class: 'btn small', onclick: () => { const undo = st.payExpense(x.id); nav.rerender(); toast('Pagado', { action: 'Deshacer', ms: 6000, onAction: undo }); } }, 'Pagado')); }));
 }

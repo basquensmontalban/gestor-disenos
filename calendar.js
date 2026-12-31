@@ -135,6 +135,7 @@ export function autoItems(from, to) {
   for (const x of allItems()) if (!x.done && isDay(x.date)) out.push({ key: `lista|${x.id}`, kind: 'tarea', date: x.date, title: x.text, sub: [getSec(secOf(x))?.name, ...pathOf(x).map((p) => p.text)].filter(Boolean).join(' › '), warn: x.warn || '', src: { t: 'lista', id: x.id } });
   for (const x of dueSteps()) out.push({ key: `apertura|${x.id}`, kind: 'apertura', date: x.date, title: x.text, sub: partOf(x.part).name, src: { t: 'apertura', id: x.id } });
   out.push(...datedSets(from, to));
+  for (const [d, k, date, title, verb] of st.discountDates()) out.push({ key: `dto|${d.id}|${k}`, kind: 'campana', date, title, verb, sub: 'los precios de la web se envían ese día', src: { t: 'dto', id: d.id }, done: date < today, fixed: true });
   // Lo que tiene que pagar la misma tienda o el mismo canal el mismo día es un solo cobro.
   const by = new Map();
   for (const x of st.owedSales()) {

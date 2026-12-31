@@ -170,7 +170,7 @@ export async function resumeScans() {
     const type = st.getType(sticky.typeId);
     const states = type?.workStates || [];
     return {
-      id: it.id, name: nameFromFile(it.name), fromFile: !!nameFromFile(it.name), themes: [], descInt: '', descEs: '', descCa: '',
+      id: it.id, name: nameFromFile(it.name), fromFile: !!nameFromFile(it.name), themes: [], descInt: '', descEs: '', descCa: '', descEn: '',
       state: sticky.state[sticky.typeId] || (states.includes('Escaneada') ? 'Escaneada' : states[0] || ''),
       fields: { ...(sticky.fields[sticky.typeId] || {}) },
     };
@@ -208,8 +208,8 @@ export async function resumeScans() {
         review: cur.name ? null : { on: true, note: 'Falta el nombre' },
       });
       made = w.id;
-      const texts = { descEs: cur.descEs, descCa: cur.descCa };
-      if (web.on || texts.descEs || texts.descCa) st.updateWork(w.id, { ...texts, ...(web.on ? { sell: 'si' } : {}) }, { log: false });
+      const texts = { descEs: cur.descEs, descCa: cur.descCa, descEn: cur.descEn };
+      if (web.on || texts.descEs || texts.descCa || texts.descEn) st.updateWork(w.id, { ...texts, ...(web.on ? { sell: 'si' } : {}) }, { log: false });
       await putImage(w.id, it, p, { keep: sticky.keep, role: roleOf(type) });
       addProducts(w.id, items);
       const nWeb = Object.keys(items).length;
@@ -383,6 +383,7 @@ export async function resumeScans() {
         }),
         field('Descripción en castellano', area('descEs', 'La que lee el cliente (opcional)')),
         field('Descripción en catalán', area('descCa', 'La que lee el cliente (opcional)')),
+        field('Descripción en inglés', area('descEn', 'La que lee el cliente (opcional)')),
         h('p', { class: 'hint' }, 'El tejido, el proveedor y lo demás se copian del último que hicisteis de cada tipo. Productos, secciones y precios se quedan puestos para la siguiente imagen.'),
       ] : null);
 
@@ -392,8 +393,8 @@ export async function resumeScans() {
         if (!v) return;
         sticky.state[sticky.typeId] = cur.state; sticky.fields[sticky.typeId] = { ...cur.fields };
         sticky.typeId = v;
-        const keepName = cur.name; const keepThemes = cur.themes; const { descInt, descEs, descCa } = cur;
-        cur = { ...fresh(it), name: keepName, fromFile: cur.fromFile, themes: keepThemes, descInt, descEs, descCa };
+        const keepName = cur.name; const keepThemes = cur.themes; const { descInt, descEs, descCa, descEn } = cur;
+        cur = { ...fresh(it), name: keepName, fromFile: cur.fromFile, themes: keepThemes, descInt, descEs, descCa, descEn };
         s.refresh();
       }, { allowNone: false })),
       type?.letterBy ? field('Origen', chips(Object.keys(type.letterBy.map), sticky.origin, (v) => { sticky.origin = v; }, { allowNone: false })) : null,

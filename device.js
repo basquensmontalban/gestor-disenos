@@ -11,7 +11,7 @@ export const DEFAULTS = {
   view: 'cards',              // cards | table (la tabla solo en pantalla ancha)
   sort: 'recent',             // recent | code | name
   typeTab: '',                // tipo elegido en las pestañas de arriba ('' = todos)
-  filters: { mine: false, author: '', state: '', dest: '', sell: '', theme: '', collection: '', tag: '', prod: '' },
+  filters: { mine: false, author: '', state: '', dest: '', sell: '', theme: '', collection: '', tag: '', prod: '', pub: '' },
   lastType: 'ilustracion',    // tipo marcado por defecto en el alta rápida
   lastOrigin: 'Digital',
   open: { productos: true, general: true, tipo: false, fotos: true, archivos: false, calle: true, textos: false, notas: false, p_datos: true, p_var: true, p_fotos: true, p_precio: true, p_muestras: true, p_venta: false, p_stock: true, p_mas: false },
@@ -21,6 +21,7 @@ export const DEFAULTS = {
   planOpen: true,             // los pasos para abrir la tienda, al final de Listas, desplegados
   askButton: true,            // botón «＋1» de la calle en las tarjetas de la galería
   exportSnooze: 0,            // hasta cuándo no recordar la copia completa fuera de Google
+  recent: [],                 // lo último abierto desde el buscador general
   scanKeep: true,             // fichas de escaneos: guardar también el original a tamaño completo
 };
 

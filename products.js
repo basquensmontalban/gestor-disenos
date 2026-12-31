@@ -12,6 +12,7 @@ import { sampleRow, newSample, openSample } from './samples.js';
 import { supplierLink, unitCost, shipKnown, daysText, openSupplier } from './suppliers.js';
 import { listSheet } from './lists.js';
 import { variantsBlock, variantsSummary, photosBlock, comboStock, pickCombo, priceTable, kindAxesBlock } from './variants.js';
+import { priceNode, discountBlock } from './rebajas.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, chips, suggestInput, tagsInput, nav, setKids } from './ui.js';
 
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
@@ -74,13 +75,13 @@ function productCard(v, refresh) {
   const w = st.getWork(v.workId), m = st.worstMargin(v);
   const facts = st.fieldsOf(v).filter((d) => isSet(st.valueOf(v, d.id)) && ['proveedor', 'medidas', 'material', 'colores', 'tallas', 'prenda'].includes(d.id)).map((d) => show(st.valueOf(v, d.id))).slice(0, 3);
   const stock = v.onDemand ? 'bajo demanda' : isSet(v.qty) ? `${v.qty} ud.${st.isLow(v) && !w.dest ? ' (quedan pocas)' : ''}` : '';
-  return h('div', { class: 'pcard' },
+  return h('div', { class: 'pcard', 'data-pick': 'v:' + v.id },
     h('button', { class: 'vcard', onclick: () => openProduct(v.id, refresh) },
       picOf(v) ? h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('image')), thumbImg(picOf(v))) : null,
       h('div', { class: 'row-main' },
         h('div', { class: 'row-title' }, productName(v)),
         h('div', { class: 'row-sub' }, [v.code, usesPhases(w) && v.phase ? phaseName(v.phase) : '', ...facts, st.hasOpts(v) ? plural(st.combosOf(v).length, 'variante', 'variantes') : '', stock].filter(Boolean).join(' · '))),
-      h('div', { class: 'price' }, st.rangeText(v) || h('span', { class: 'muted', style: 'font-weight:400' }, 'Sin precio'), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null)),
+      h('div', { class: 'price' }, priceNode(v) || h('span', { class: 'muted', style: 'font-weight:400' }, 'Sin precio'), m ? h('div', { class: 'row-sub', style: 'text-align:right' }, `margen ${m.pct} %`) : null)),
     h('div', { class: 'pfoot' }, badge(st.menuName('variantStates', v.state), STATE_CLS[v.state] || ''), stepBtn(v, refresh, 'small')));
 }
 export function addProduct(workId, code, refresh) {
@@ -184,7 +185,7 @@ export function openProduct(vid, onClose) {
     if (!ms.length) { setKids(marginEl, h('div', { class: 'mrg' }, 'Pon el precio y los costes para ver el margen.')); return; }
     const parts = (m) => [`precio sin IVA ${st.fmtMoney(m.net)}`, m.mat ? `material ${st.fmtMoney(m.mat)}` : '', m.labor ? `mano de obra ${st.fmtMoney(m.labor)}` : '', m.fee ? `comisión ${st.fmtMoney(m.fee)}` : '', m.ship ? `envío ${st.fmtMoney(m.ship)}` : '', m.reserve ? `reserva ${st.fmtMoney(m.reserve)}` : ''].filter(Boolean).join(' − ');
     setKids(marginEl,
-      ms.map((m) => h('div', { class: 'mrg ' + m.level }, h('b', {}, `${m.channel ? m.channel + ': ' : 'Margen: '}${st.fmtMoney(m.margin)} (${m.pct} %)`), h('div', {}, parts(m)))),
+      ms.map((m) => h('div', { class: 'mrg ' + m.level }, h('b', {}, `${m.channel ? m.channel + ': ' : 'Margen: '}${m.dto ? `con ${st.discountText(m.dto)}, ` : ''}${st.fmtMoney(m.margin)} (${m.pct} %)`), h('div', {}, parts(m)))),
       ms[0].hoursIgnored ? h('p', { class: 'hint' }, 'Las horas no cuentan todavía: falta la tarifa por hora en Ajustes › Números.') : null,
       !ms[0].channel ? h('p', { class: 'hint' }, 'Sin comisiones ni envío: elige abajo dónde se vende para verlo por canal.') : null);
   }
@@ -236,7 +237,7 @@ export function openProduct(vid, onClose) {
         h('div', { class: 'grid2' }, field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }, true) }), 'Propuesto según autor y producto'), field('Mano de obra', number('hours', 'h'), 'La misma en todas'))] : [
         h('div', { class: 'grid2' }, field(st.S.settings.priceWithVat ? 'Precio (con IVA)' : 'Precio (sin IVA)', number('price', '€')), field('IVA', select(VATS, v.vat, { onchange: (e) => upd({ vat: +e.target.value }) }), 'Propuesto según autor y producto')),
         h('div', { class: 'grid2' }, field(k.quality ? 'Coste por unidad' : 'Coste de material', number('costMat', '€'), v.onDemand ? 'Lo que cobra el proveedor, sin IVA ni envío' : 'Sin IVA'), field('Mano de obra', number('hours', 'h'))),
-        marginEl], channels),
+        marginEl], discountBlock(vid, refresh), channels),
       section('p_muestras', 'Muestras', samples.length ? [String(samples.length), last && !last.received && !last.decision ? 'esperando' : ''].filter(Boolean).join(' · ') : k.sample ? 'ninguna todavía' : 'opcional',
         samples.map((x) => sampleRow(x, () => openSample(x.id, refresh))),
         h('button', { class: 'btn block', style: 'margin:8px 0 4px', onclick: () => newSample(vid, refresh) }, icon('plus'), 'Pedir una muestra')),

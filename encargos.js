@@ -80,7 +80,7 @@ export const newJob = (data = {}) => openJob(jb.jobsDb.add(data).id, { fresh: tr
 
 function jobRow(j) {
   const ph = jb.jobPhotos(j.id)[0] || (st.getWork(j.workId) && st.coverOf(st.getWork(j.workId))), on = jb.jobOpen(j), late = on && j.due && j.due < st.ymd(), start = jb.jobStart(j);
-  return h('button', { class: 'row', onclick: () => openJob(j.id) }, h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('edit')), ph ? thumbImg(ph) : null),
+  return h('button', { class: 'row', 'data-pick': 'j:' + j.id, onclick: () => openJob(j.id) }, h('span', { class: 'ficon' }, h('span', { class: 'ph' }, icon('edit')), ph ? thumbImg(ph) : null),
     h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, jobTitle(j)),
       h('div', { class: 'row-sub' + (late ? ' bad' : '') }, [j.title ? j.client : '', on ? (j.due ? `para el ${day(j.due)}` : 'sin fecha') : j.doneAt ? `entregado el ${day(j.doneAt)}` : '', on && start && ['nuevo', 'aceptado'].includes(j.state) ? `empezar el ${day(start)}` : ''].filter(Boolean).join(' · '))),
     h('div', { class: 'row-qty', style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, j.price === null ? null : h('span', { style: 'font-weight:600;white-space:nowrap' }, euro(j.price)), on ? badge(stateName(j.state), j.state === 'listo' ? 'ok' : j.state === 'nuevo' ? 'warn' : '') : j.state === 'anulado' ? badge(stateName(j.state)) : null));

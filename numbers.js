@@ -2,6 +2,7 @@
 import * as st from './store.js';
 import { METHODS, SCAL_LEVELS } from './types.js';
 import { openWork, openVariant } from './work.js';
+import { priceNode, saleNote, openDiscounts, openPrices } from './rebajas.js';
 import { h, icon, toast, download, nav } from './ui.js';
 
 let sortKey = 'code';
@@ -79,13 +80,13 @@ export function renderNumbers(main) {
       h('thead', {}, h('tr', {}, COLS.map(th))),
       h('tbody', {}, l.map((r) => {
         const ms = st.marginsOf(r.v);
-        return h('tr', { onclick: () => { openWork(r.w.id); openVariant(r.v.id, () => nav.rerender()); } },
+        return h('tr', { 'data-pick': 'v:' + r.v.id, onclick: () => { openWork(r.w.id); openVariant(r.v.id, () => nav.rerender()); } },
           h('td', {}, h('b', {}, r.v.code)),
           h('td', {}, r.name),
           h('td', {}, r.support),
           h('td', {}, r.state),
           h('td', {}, qtyText(r.v)),
-          h('td', { style: 'text-align:right' }, st.rangeText(r.v)),
+          h('td', { style: 'text-align:right' }, priceNode(r.v), saleNote(r.v) ? h('div', { class: 'row-sub' }, saleNote(r.v)) : null),
           h('td', { style: 'text-align:right' }, r.m ? st.fmtMoney(r.m.cost) : ''),
           h('td', {}, ms.map((m) => h('div', {}, h('span', { class: 'mdot ' + m.level }), st.fmtMoney(m.margin), m.channel ? h('small', { class: 'muted' }, ' ' + m.channel) : null))),
           h('td', { style: 'text-align:right' }, ms.map((m) => h('div', {}, m.pct + ' %'))),
@@ -97,6 +98,7 @@ export function renderNumbers(main) {
     h('div', { class: 'bar' },
       h('div', { class: 'search' }, icon('search'), q),
       h('button', { class: 'icon-btn', title: 'Guardar como CSV', 'aria-label': 'Guardar como CSV', disabled: !list.length, onclick: () => exportCsv(rows()) }, icon('download'))),
+    list.length ? h('div', { class: 'btn-row', style: 'margin-top:10px' }, h('button', { class: 'btn small', onclick: openDiscounts }, 'Descuentos', st.allDiscounts().filter((d) => st.discountPhase(d) === 'activo').length ? h('span', { class: 'n' }, ` ${st.allDiscounts().filter((d) => st.discountPhase(d) === 'activo').length} en marcha`) : null), h('button', { class: 'btn small', onclick: () => openPrices(rows().map((r) => r.v.id)) }, 'Cambiar precios')) : null,
     types.length > 1 ? h('div', { class: 'chips' },
       h('button', { class: 'chip' + (!typeFilter ? ' on' : ''), onclick: () => { typeFilter = ''; nav.rerender(); } }, 'Todos'),
       types.map((t) => h('button', { class: 'chip' + (typeFilter === t.id ? ' on' : ''), onclick: () => { typeFilter = t.id; nav.rerender(); } }, `${t.icon || ''} ${t.short || t.name}`.trim()))) : null,

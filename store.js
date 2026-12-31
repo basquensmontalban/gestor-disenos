@@ -11,15 +11,17 @@ export * from './ledger.js';
 export * from './kinds.js';
 export * from './options.js';
 export * from './outlets.js';
+export * from './discounts.js';
 import { getOutlet, outletFee, outletGross, outletChannel } from './outlets.js';
+import { cutPrice } from './discounts.js';
 import { asCombo, comboLabel, eachCombo, hasOpts, mirror } from './options.js';
 
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders', 'events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders', 'events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
-export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'notes'];
+export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'descEn', 'notes'];
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 // Marca de tiempo de cada cambio. Nunca va hacia atrás respecto a lo que ya se ha visto (aunque el reloj
@@ -131,13 +133,42 @@ export const saveMeta = () => (frozen ? Promise.resolve() : kvSet('meta', meta))
 export async function flush() { if (frozen) return; await kvSet('state', S); await saveMeta(); }
 
 // Guarda y avisa a la interfaz. local=true marca que hay cambios por subir.
+let holding = 0, held = false;
 export function commit({ local = true } = {}) {
   dropCache();
   if (frozen) return;
+  if (holding) { held = true; return; }
   if (local) meta.dirty = true;
   kvSet('state', S);
   saveMeta();
   listeners.forEach((f) => f({ local }));
+}
+
+// Muchos cambios de golpe: se guardan y se dibujan una sola vez. Devuelve cómo deshacerlos todos, también lo que
+// cambia solo a consecuencia de ellos (códigos, historial, existencias). Lo que se haya tocado después no se pisa.
+export function batch(fn) {
+  const before = Object.fromEntries(COLLECTIONS.map((k) => [k, clone(S[k])]));
+  holding++;
+  try { fn(); } finally { holding--; if (!holding && held) { held = false; commit(); } }
+  const diffs = [];
+  for (const k of COLLECTIONS) for (const [id, r] of Object.entries(S[k])) {
+    const old = before[k][id];
+    if (!old) { diffs.push([k, id, null]); continue; }
+    const f = [...new Set([...Object.keys(old), ...Object.keys(r)])].filter((x) => x !== 'u' && !eq(old[x], r[x]));
+    if (f.length) diffs.push([k, id, f.map((x) => [x, old[x], r[x] === undefined ? undefined : clone(r[x])])]);
+  }
+  return () => {
+    const t = now();
+    for (const [k, id, f] of diffs) {
+      const r = S[k][id];
+      if (!r) continue;
+      if (!f) { S[k][id] = { id, del: true, u: t }; continue; }
+      for (const [x, was, is] of f) if (eq(r[x], is)) { if (was === undefined) delete r[x]; else r[x] = clone(was); }
+      r.u = t;
+    }
+    recount();
+    commit();
+  };
 }
 
 // ── Una caja por cuenta de Google ──────────────────────────
@@ -185,7 +216,7 @@ export function replaceAll(data) {
   }
   if (!data.jobs) for (const f of Object.values(S.files || {})) if (f.jobId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
   if (!data.listItems) for (const f of Object.values(S.files || {})) if (f.itemId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
-  for (const k of ['events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps']) if (!data[k]) fresh[k] = clone(S[k] || {});   // y con el calendario
+  for (const k of ['events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts']) if (!data[k]) fresh[k] = clone(S[k] || {});   // y con el calendario
   // Una copia anterior al historial de existencias: empieza de nuevo con las cantidades de la copia; lo demás se conserva.
   if (!data.moves) {
     for (const k of ['materials', 'fixed', 'settles']) fresh[k] = clone(S[k] || {});
@@ -445,7 +476,7 @@ export const WORK_LABELS = {
   name: 'Nombre', type: 'Tipo', code: 'Código', authors: 'Autor', owners: 'Encargado', state: 'Estado', dest: 'Destino',
   sell: 'Tienda o personal', date: 'Fecha de creación', themes: 'Temática', styles: 'Estilo', collection: 'Colección',
   tags: 'Etiquetas', review: 'Revisar', descInt: 'Descripción interna', descEs: 'Descripción para la venta (castellano)',
-  descCa: 'Descripción para la venta (catalán)', cover: 'Foto principal', next: 'Próximo paso', nextAt: 'Fecha del próximo paso', notes: 'Notas',
+  descCa: 'Descripción para la venta (catalán)', descEn: 'Descripción para la venta (inglés)', nameCa: 'Nombre en catalán', nameEn: 'Nombre en inglés', cover: 'Foto principal', next: 'Próximo paso', nextAt: 'Fecha del próximo paso', notes: 'Notas',
   rights: 'Derechos cedidos', trashed: 'Papelera', imported: 'Pendiente de revisar (importada)',
 };
 
@@ -458,7 +489,7 @@ export function createWork(data = {}) {
     authors: data.authors || (actor ? [actor] : []), owners: data.owners || [],
     state: (data.state && type?.workStates?.includes(data.state) ? data.state : type?.workStates?.[0]) || 'Idea', dest: '', sell: data.sell || '',
     date: data.date || ymd(), themes: [...(data.themes || [])], styles: [], collection: '', tags: [],
-    review: data.review || null, descInt: data.descInt || '', descEs: '', descCa: '', next: '', notes: data.notes || '',
+    review: data.review || null, descInt: data.descInt || '', descEs: '', descCa: '', descEn: '', next: '', notes: data.notes || '',
     cover: null, rights: null, fields: { ...(data.fields || {}) }, origin: data.origin || null,
   };
   if (type) w.code = nextCode(letterFor(type.id, w.fields));
@@ -594,7 +625,7 @@ export const variantsOf = (workId) => alive(S.variants).filter((v) => v.workId =
 export const VARIANT_LABELS = {
   support: 'Tipo de producto', label: 'Versión', material: 'Material', finish: 'Acabado', price: 'Precio', vat: 'IVA', qty: 'Cantidad',
   onDemand: 'Bajo demanda', location: 'Ubicación', lowAt: 'Avisar cuando queden', channels: 'Canales', costMat: 'Coste de material', hours: 'Horas de mano de obra',
-  method: 'Método de producción', scal: 'Escalabilidad', phase: 'Fase del diseño', state: 'Estado', opts: 'Variantes', combos: 'Precios por variante', url: 'Enlace', ready: 'Ficha lista',
+  method: 'Método de producción', scal: 'Escalabilidad', phase: 'Fase del diseño', state: 'Estado', noDto: 'Fuera de los descuentos generales', opts: 'Variantes', combos: 'Precios por variante', url: 'Enlace', ready: 'Ficha lista',
 };
 
 // IVA propuesto: 10 % si es un original o pieza hecha a mano y su único autor es el titular de la tienda; 21 % en lo demás.
@@ -751,11 +782,13 @@ export function marginOf(v, channel = null) {
     hoursIgnored: !!(+v.hours > 0 && !rate),
   };
 }
-// Un margen por cada canal donde se vende (o uno solo, sin comisiones, si todavía no tiene canal).
-export function marginsOf(v) {
+// Un margen por cada canal donde se vende (o uno solo, sin comisiones, si todavía no tiene canal). Con el descuento que haya
+// hoy; con full, sin él.
+export function marginsOf(v, { full = false } = {}) {
+  const of = (x, c) => { const y = full ? x : cutPrice(x, c), m = marginOf(y, c); return m && y.dto ? { ...m, dto: y.dto } : m; };
   const chs = (v.channels || []).filter((c) => (S.settings.channels || []).includes(c));
   // Con variantes, el de la combinación que deja menos.
-  const one = (c) => (hasOpts(v) ? eachCombo(v).map((x) => marginOf(x.v, c)).filter(Boolean).sort((a, b) => a.pct - b.pct)[0] : marginOf(v, c));
+  const one = (c) => (hasOpts(v) ? eachCombo(v).map((x) => of(x.v, c)).filter(Boolean).sort((a, b) => a.pct - b.pct)[0] : of(v, c));
   return (chs.length ? chs : [null]).map(one).filter(Boolean);
 }
 // El peor margen de la variante: es el que conviene vigilar.
@@ -769,6 +802,7 @@ export function renameChannel(from, to) {
     v.u = t;
   }
   for (const x of alive(S.sales)) if (x.channel === from) { x.channel = to; x.u = t; }
+  for (const x of alive(S.discounts)) if (x.channels?.includes(from)) { x.channels = [...new Set(x.channels.map((c) => (c === from ? to : c)))]; x.u = t; }
   if (from === shopChannel()) S.settings.shopChannel = to;
   if (from === outletChannel()) S.settings.outletChannel = to;
 }
@@ -817,14 +851,15 @@ export function trashFile(id) {
 export function restoreFile(id) { const f = getFile(id); if (f) { f.trashed = null; f.u = now(); if (f.webSlot) f.webAt = f.u; commit(); } }
 
 // ── Web ────────────────────────────────────────────────────
-// Un registro por texto cambiado: { id, es, ca, prev }. Las fotos son archivos normales con «webSlot».
+// Un registro por texto cambiado: { id, es, ca, en, prev, old }. «old»: idiomas por repasar, porque el castellano cambió después. Las fotos son archivos normales con «webSlot».
 export const webText = (id) => (S.web[id] && !S.web[id].del ? S.web[id] : null);
-export function setWebText(id, { es = '', ca = '' }) {
-  const cur = webText(id);
-  if ((cur?.es || '') === es && (cur?.ca || '') === ca) return;
+export function setWebText(id, { es = '', ca = '', en = '' }) {
+  const cur = webText(id), txt = { ca, en };
+  if ((cur?.es || '') === es && (cur?.ca || '') === ca && (cur?.en || '') === en) return;
+  const old = ['ca', 'en'].filter((l) => txt[l] && txt[l] === (cur?.[l] || '') && ((cur?.es || '') !== es || cur?.old?.includes(l)));
   // Se guardan las cinco versiones anteriores.
-  const prev = [{ es: cur?.es || '', ca: cur?.ca || '', at: cur?.u || now(), by: cur?.by || null }, ...(cur?.prev || [])].slice(0, 5);
-  S.web[id] = { id, es, ca, by: actor, prev: cur ? prev : [], u: now() };
+  const prev = [{ es: cur?.es || '', ca: cur?.ca || '', en: cur?.en || '', at: cur?.u || now(), by: cur?.by || null }, ...(cur?.prev || [])].slice(0, 5);
+  S.web[id] = { id, es, ca, en, ...(old.length ? { old } : {}), by: actor, prev: cur ? prev : [], u: now() };
   commit();
 }
 export const webPhoto = (slot) => liveFiles().filter((f) => f.webSlot === slot).sort((a, b) => (b.webAt || b.c || 0) - (a.webAt || a.c || 0))[0] || null;
@@ -931,8 +966,8 @@ const hasNum = (x) => x !== null && x !== undefined && x !== '' && !isNaN(+x);
 
 const goodsOf = (x) => {
   const v0 = getVariant(x.variantId), v = v0 && x.combo ? asCombo(v0, x.combo) : v0;
-  const unit = v ? marginOf(v)?.gross ?? null : null;
-  const o = getOutlet(x.outletId), gross = unit === null ? null : round(unit * x.units);
+  const o = getOutlet(x.outletId), unit = v ? marginOf(cutPrice(v, o ? outletChannel() : x.channel || null, x.date || ymd()))?.gross ?? null : null;
+  const gross = unit === null ? null : round(unit * x.units);
   return { amount: o ? outletGross(o, gross) : gross, cost: v && hasNum(v.costMat) ? round(+v.costMat * x.units) : null };
 };
 export function channelCosts(amount, channel) {
@@ -982,7 +1017,7 @@ export function updateSale(id, patch) {
   const old = clone(x);
   const nx = { ...x, ...patch };
   const moved = (nx.outletId || '') !== (old.outletId || '');
-  if (nx.units !== old.units || (nx.combo || '') !== (old.combo || '') || moved) {
+  if (nx.units !== old.units || (nx.combo || '') !== (old.combo || '') || moved || nx.channel !== old.channel || nx.date !== old.date) {
     const g0 = goodsOf(old), g1 = goodsOf(nx);
     for (const k of ['amount', 'cost']) if (!(k in patch) && eq(old[k], g0[k])) nx[k] = g1[k];
     const v = getVariant(x.variantId);
