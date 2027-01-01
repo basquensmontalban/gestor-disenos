@@ -19,7 +19,7 @@ import { asCombo, comboLabel, eachCombo, hasOpts, mirror } from './options.js';
 export const SCHEMA = 1;
 // Colecciones de registros con «id» y fecha de cambio «u». Las del resto del Taller (técnicas, bitácora,
 // recursos, reflexiones) se añadirán aquí sin tocar las que ya existen.
-const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders', 'events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts'];
+const COLLECTIONS = ['works', 'variants', 'files', 'inbox', 'people', 'types', 'log', 'samples', 'asks', 'web', 'sales', 'expenses', 'suppliers', 'moves', 'materials', 'fixed', 'settles', 'outlets', 'outOrders', 'events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts', 'posts'];
 // Textos largos: si los dos los cambian a la vez, no se descarta ninguna versión.
 export const LONG_FIELDS = ['descInt', 'descEs', 'descCa', 'descEn', 'notes'];
 
@@ -216,7 +216,7 @@ export function replaceAll(data) {
   }
   if (!data.jobs) for (const f of Object.values(S.files || {})) if (f.jobId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
   if (!data.listItems) for (const f of Object.values(S.files || {})) if (f.itemId && !fresh.files[f.id]) fresh.files[f.id] = clone(f);
-  for (const k of ['events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts']) if (!data[k]) fresh[k] = clone(S[k] || {});   // y con el calendario
+  for (const k of ['events', 'calOff', 'jobs', 'listSecs', 'listItems', 'steps', 'discounts', 'posts']) if (!data[k]) fresh[k] = clone(S[k] || {});   // y con el calendario
   // Una copia anterior al historial de existencias: empieza de nuevo con las cantidades de la copia; lo demás se conserva.
   if (!data.moves) {
     for (const k of ['materials', 'fixed', 'settles']) fresh[k] = clone(S[k] || {});

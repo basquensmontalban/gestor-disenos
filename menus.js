@@ -28,7 +28,7 @@ export const MENUS = [
   m('outSpaces', 'Clases de espacio', 'Tiendas físicas', T.OUTLET_SPACES),
   m('outExtra', 'Datos añadidos por vosotros', 'Tiendas físicas', T.OUTLET_EXTRA, [], 'Cada uno es una casilla más en la ficha de todas las tiendas.'),
   m('jobStates', 'Situación de un encargo', 'Calendario', T.JOB_STATES, ['nuevo', 'aceptado', 'haciendo', 'listo', 'entregado', 'anulado']),
-  m('calKinds', 'Tipos de evento', 'Calendario', T.CAL_KINDS, ['pago', 'cobro', 'pedido', 'tienda', 'reserva', 'encargo', 'reponer', 'tarea', 'apertura', 'muestra', 'diseno', 'campana', 'impuesto', 'feria', 'otro'], 'El color y el aviso de cada uno se cambian en Ajustes › Calendario.'),
+  m('calKinds', 'Tipos de evento', 'Calendario', T.CAL_KINDS, ['pago', 'cobro', 'pedido', 'tienda', 'reserva', 'encargo', 'reponer', 'tarea', 'apertura', 'muestra', 'diseno', 'campana', 'anuncio', 'impuesto', 'feria', 'otro'], 'El color y el aviso de cada uno se cambian en Ajustes › Calendario.'),
   m('expenseCats', 'Categorías de gasto', 'Economía', T.EXPENSE_CATS, ['muestras']),
   m('moveKinds', 'Qué ha pasado (movimientos)', 'Existencias y materiales', T.MOVE_KINDS, ['inicial', 'entrada', 'venta', 'devolucion', 'traslado', 'recuento'], 'Los motivos por los que entra o sale una pieza o un material.'),
   m('materialCats', 'Clases de material', 'Existencias y materiales', T.MATERIAL_CATS),

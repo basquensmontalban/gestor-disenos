@@ -2,6 +2,9 @@
 import * as st from './store.js';
 import { views, viewsList } from './vistas.js';
 import { discountsList } from './rebajas.js';
+import { hoyList, hoyNames } from './hoy.js';
+import { adsPage } from './publicar.js';
+import { liveSites } from './anuncios.js';
 import * as g from './google.js';
 import { D, setDevice, setDeviceIn, resetDevice, tabOrder } from './device.js';
 import { VERSION } from './version.js';
@@ -25,7 +28,7 @@ const card = (title, ...kids) => h('div', { class: 'card' }, title ? h('h3', {},
 // Las páginas de Ajustes. «status» es lo que se ve en el índice sin entrar.
 const PAGES = () => {
   const S = st.S.settings, ppl = st.people(), n = st.trashedWorks().length + st.trashedFiles().length;
-  const on = ['stock', 'tiendas', 'samples', 'sup', 'nums', 'eco', 'cal', 'listas', 'web'].filter((t) => D.tabs?.[t] !== false).length;
+  const on = ['hoy', 'ads', 'stock', 'tiendas', 'samples', 'sup', 'nums', 'eco', 'cal', 'listas', 'web'].filter((t) => D.tabs?.[t] !== false).length;
   const err = g.sync.error || st.meta.fileError || st.meta.backupError;
   return [
     ['Datos y cuenta', [
@@ -36,6 +39,7 @@ const PAGES = () => {
     ['Cómo se ve', [
       ['aparato', 'gear', 'Este aparato', [ppl.find((p) => p.id === D.person)?.name, D.name].filter(Boolean).join(' · ') || 'Quién eres, tema y letra'],
       ['pestanas', 'grid', 'Pestañas', `${on + 2} a la vista`],
+      ['hoy', 'check', 'Pantalla «Hoy»', hoyNames() || 'Sin apartados'],
       ['vistas', 'filter', 'Vistas guardadas', views().map((v) => v.name).join(', ') || 'Filtros de Diseños a un toque']]],
     ['Vuestros datos', [
       ['menus', 'filter', 'Menús y listas', 'Opciones, etiquetas, temáticas, categorías…'],
@@ -50,6 +54,7 @@ const PAGES = () => {
       ['existencias', 'box', 'Existencias', `Avisa cuando quedan ${S.lowStock ?? 2} o menos`],
       ['fisicas', 'store', 'Tiendas físicas', S.outletStale === 0 ? 'Sin avisos de piezas paradas' : `Avisa a los ${st.outletStale()} días sin vender`],
       ['calendario', 'calendar', 'Calendario', ...calendarSub()],
+      ['anuncios', 'msg', 'Anuncios', liveSites().map((x) => x.name).join(', ')],
       ['tienda', 'link', 'Tienda online', 'Enviar productos y traer ventas']]],
     ['Archivos', [
       ['fotos', 'image', 'Fotos y archivos', `${S.photoMax} px, ${S.rename ? 'se renombran' : 'sin renombrar'}`],
@@ -118,7 +123,7 @@ export function renderSettings(main) {
 }
 
 // Pestañas de abajo: cuáles se ven y en qué orden (de este aparato).
-const TAB_NAMES = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
+const TAB_NAMES = { hoy: 'Hoy', ads: 'Anuncios', works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web' };
 function tabRows() {
   const o = tabOrder();
   const move = (i, d) => { const l = [...o]; const [x] = l.splice(i, 1); l.splice(i + d, 0, x); setDevice({ tabOrder: l }); nav.applyChrome(); };
@@ -263,6 +268,8 @@ function pageOf(id) {
     ),
 
     vistas: () => card('', viewsList(() => nav.rerender(), (v) => nav.viewWords(v))),
+    hoy: () => card('', dSel('Al abrir la app', [['hoy', 'Hoy'], ['works', 'Diseños']], 'startTab'), h('p', { class: 'muted' }, 'Los apartados. Arrastra para ordenar. Solo cambia en este aparato.'), hoyList(() => nav.rerender())),
+    anuncios: () => adsPage(),
     descuentos: () => card('', discountsList(() => nav.rerender())),
 
     canales: () => card('',

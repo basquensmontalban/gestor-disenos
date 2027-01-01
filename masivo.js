@@ -10,6 +10,9 @@ import { phases, usesPhases } from './phases.js';
 import { sellOnWeb, sectionSelect, sectionName } from './shop.js';
 import { nextDate } from './listas.js';
 import { bulkProducts } from './products.js';
+import * as ads from './anuncios.js';
+import { pickAds, claudeAds, zipAds, publishNow } from './publicar.js';
+import { LANGS } from './idiomas.js';
 import { newDiscount, openPrices } from './rebajas.js';
 import { closeWork } from './work.js';
 import { initPick, onPick, picked, pickScope, clearPick } from './pick.js';
@@ -87,6 +90,7 @@ const SCOPES = {
       return h('div', { class: 'btn-row bulkmore' }, vs.length ? [h('span', { class: 'lbl' }, 'Editar sus productos'), by.size > 1 ? h('button', { class: 'btn small', onclick: () => openBulk('v', vs.map((v) => v.id)) }, `Todos (${vs.length})`) : null,
         [...by].map(([name, ids]) => h('button', { class: 'btn small', onclick: () => openBulk('v', ids) }, `${name} (${ids.length})`))] : null,
         h('button', { class: 'btn small', onclick: () => openWriter(l.map((w) => w.id)) }, icon('edit'), 'Descripciones con Claude'),
+        vs.length ? h('button', { class: 'btn small', onclick: () => pickAds(vs.map((v) => v.id)) }, icon('msg'), 'Preparar anuncios') : null,
         tid ? h('button', { class: 'btn small', onclick: () => bulkProducts({ typeId: tid, ids: l.map((w) => w.id) }) }, icon('plus'), 'Crear un producto en todos') : null);
     } },
 
@@ -118,7 +122,7 @@ const SCOPES = {
         Sel('scal', 'Escalabilidad', [['', 'Automática'], ...SCAL_LEVELS], { get: (v) => v.scal || '', to: (val) => ({ scal: val || null }), must: true }),
         ...[['fotos', 'Fotos listas'], ['ficha', 'Ficha técnica lista'], ['gpsr', 'Datos GPSR listos']].map(([k, t]) => Bool('r:' + k, t, { get: (v) => !!v.ready?.[k], to: (on, v) => ({ ready: { ...(v.ready || {}), [k]: on } }) }))]]];
     },
-    extra: (l) => h('div', { class: 'btn-row bulkmore' }, h('button', { class: 'btn small', onclick: () => openPrices(l.map((v) => v.id)) }, 'Subir, bajar o calcular precios'), h('button', { class: 'btn small', onclick: () => newDiscount({ to: 'items', vids: l.map((v) => v.id) }) }, 'Ponerles un descuento')),
+    extra: (l) => h('div', { class: 'btn-row bulkmore' }, h('button', { class: 'btn small', onclick: () => openPrices(l.map((v) => v.id)) }, 'Subir, bajar o calcular precios'), h('button', { class: 'btn small', onclick: () => newDiscount({ to: 'items', vids: l.map((v) => v.id) }) }, 'Ponerles un descuento'), h('button', { class: 'btn small', onclick: () => pickAds(l.map((v) => v.id)) }, 'Preparar anuncios')),
     note: (l) => (sameOf(l, (v) => vWork(v).type + v.support) ? '' : 'Son productos distintos: solo salen las casillas que tienen todos.') },
 
   // Las variantes de un producto: «producto~combinación».
@@ -150,6 +154,14 @@ const SCOPES = {
   u: { one: 'muestra', many: 'muestras', fem: true, get: st.getSample, name: (x) => [st.getVariant(x.variantId)?.code || st.getWork(x.workId)?.code, x.supplier, x.color].filter(Boolean).join(' · '), update: st.updateSample, del: ['Eliminar', (id) => st.deleteSample(id), 'Eliminadas'],
     fields: () => [['', [D('ordered', 'Fecha de pedido'), D('received', 'Fecha de recepción'), D('eta', 'Llegada prevista'), Sug('supplier', 'Proveedor', suppliers()), Sug('prod', 'Producción', uniq([...st.suggestions('vf:produccion'), ...seen(st.allSamples(), 'prod')])), T('garment', 'Prenda'), T('color', 'Color'), T('size', 'Talla o tamaño'), N('cost', 'Coste con envío', '€', { hint: 'De cada muestra' }), team() ? One('paidBy', 'Quién la ha pagado', st.payers()) : null]],
       ['Cómo ha salido', [...[['print', 'Resultado al recibir'], ['wash5', 'Tras 5 lavados'], ['wash10', 'Tras 10 lavados']].map(([k, t]) => One(k, t, SCORE, { to: (val) => ({ [k]: val === '' ? null : val }) })), One('fit', 'Tallaje', FITS), One('vsRef', 'Frente a la serigrafía original', VS), One('decision', 'Decisión', DECISIONS), L('notes', 'Notas')]]] },
+
+  a: { one: 'anuncio', many: 'anuncios', get: ads.getPost, name: (p) => `${ads.siteName(p.site)}: ${ads.postName(p)}`, update: (id, p) => ads.postsDb.update(id, p), del: ['Eliminar', (id) => ads.postsDb.remove(id), 'Eliminados'],
+    fields: (l) => [['', [l.every((p) => p.state === 'borrador') ? D('when', 'Publicar el día', { hint: 'Sale en el Calendario y en Hoy' }) : null, l.every((p) => p.state === 'borrador') ? One('lang', 'Idioma', LANGS, { must: true, to: (val) => ({ lang: val, title: null, text: null }), hint: 'Al cambiarlo se vuelve a proponer el texto' }) : null,
+      One('fit', 'Fotos', [['borde', 'Enteras, con borde'], ['corta', 'Recortadas']], { get: (p) => p.fit || 'borde', must: true, hint: 'Solo donde las fotos llevan una forma fija' }), N('price', 'Otro precio', '€', { min: 0, hint: 'Vacío: el de la ficha' }), L('notes', 'Notas')]]],
+    extra: (l) => { const draft = l.filter((p) => p.state === 'borrador' && ads.productOf(p)), pub = l.filter((p) => p.state === 'publicado');
+      const all = (list, f, msg) => () => { const undo = st.batch(() => list.forEach(f)); clearPick(); nav.rerender(); toast(msg, { action: 'Deshacer', ms: 9000, onAction: () => { undo(); nav.rerender(); } }); };
+      return h('div', { class: 'btn-row bulkmore' }, h('button', { class: 'btn small', onclick: () => zipAds(l.filter(ads.productOf)) }, icon('download'), 'Textos y fotos en un ZIP'), draft.length ? h('button', { class: 'btn small', onclick: () => claudeAds(draft.map((p) => p.id)) }, icon('edit'), 'Escribirlos con Claude') : null,
+        draft.length ? h('button', { class: 'btn small', onclick: all(draft, (p) => publishNow(p.id), 'Apuntados como publicados hoy') }, 'Ya están publicados') : null, pub.length ? h('button', { class: 'btn small', onclick: all(pub, (p) => ads.retire(p.id), 'Apuntados como retirados') }, 'Ya no están publicados') : null, pub.length ? h('button', { class: 'btn small', onclick: all(pub, (p) => ads.seen(p.id), 'Repasados') }, 'Siguen puestos') : null); } },
 
   t: { one: 'tienda', many: 'tiendas', fem: true, get: st.getOutlet, name: (o) => o.name || 'Sin nombre', update: st.updateOutlet, del: ['Eliminar', (id) => st.deleteOutlet(id), 'Eliminadas'],
     fields: () => [['', [One('state', 'Situación', OUTLET_STATES), One('kind', 'Clase de tienda', OUTLET_KINDS), T('next', 'Próximo paso'), D('nextAt', 'Cuándo'), Sug('city', 'Población', seen(st.allOutlets(), 'city')), L('notes', 'Notas')]],

@@ -18,6 +18,7 @@ import { openWork } from './work.js';
 import { openItem, check } from './listas.js';
 import { getItem } from './todo.js';
 import { openStep, check as checkStep, delaySheet } from './pasos.js';
+import { openAd } from './publicar.js';
 import { openSupplier } from './suppliers.js';
 import { openMenu } from './lists.js';
 import { h, icon, field, inp, toggle, select, toast, openSheet, confirmSheet, chips, suggestInput, setKids, nav } from './ui.js';
@@ -47,6 +48,7 @@ const SRC = {
   obra: { what: 'Próximo paso apuntado en la ficha del diseño.', open: 'Ver el diseño', go: (x) => openWork(x.src.id), act: 'Hecho', run: (x, done) => { const w = st.getWork(x.src.id), was = { next: w.next, nextAt: w.nextAt }; st.updateWork(w.id, { next: '', nextAt: '' }); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: () => st.updateWork(w.id, was) }); } },
   prep: { what: 'Sale de un evento con preparación.', open: 'Ver el evento', go: (x) => openEvent(x.src.id, { day: x.src.day }), act: 'Hecho', run: (x, done) => { const e = c.eventsDb.get(x.src.id), was = { ...(e.prepDone || {}) }; c.eventsDb.update(e.id, { prepDone: { ...was, [x.src.day]: st.ymd() } }); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: () => c.eventsDb.update(e.id, { prepDone: was }) }); } },
   dto: { what: 'Descuento de Números. En las webs de venta los precios no cambian solos: hay que enviarlos o cambiarlos allí el día que empieza y al acabar.', open: 'Ver el descuento', go: (x) => openDiscount(x.src.id) },
+  anuncio: { what: 'Anuncio preparado y con día puesto para publicarlo. Lo publicáis vosotros en ese sitio y aquí queda apuntado.', open: 'Abrir el anuncio', go: (x) => openAd(x.src.id), act: 'Abrir', run: (x) => openAd(x.src.id) },
   camp: { what: 'Campaña activada en los ajustes del calendario.', open: 'Ajustes del calendario', go: () => openCalendarSettings() },
   campprep: { what: 'Campaña activada en los ajustes del calendario.', open: 'Ajustes del calendario', go: () => openCalendarSettings(), act: 'Hecho', run: (x, done) => { const undo = setCalDone(x.src.key, true); done?.(); toast('Hecho', { action: 'Deshacer', ms: 6000, onAction: undo }); } },
   iva: { what: 'Recordatorio orientativo del plazo. Confirmad con la gestoría qué os toca presentar.', open: 'Ajustes del calendario', go: () => openCalendarSettings(), act: 'Presentado', run: (x, done) => { const undo = setCalDone(x.src.key, true); done?.(); toast('Presentado', { action: 'Deshacer', ms: 6000, onAction: undo }); } },
@@ -97,7 +99,7 @@ export const LINKS = {
   e: { list: () => c.allEvents().filter((e) => e.title).map((e) => [e.id, `Evento: ${e.title}, ${short(e.date)}`]), open: (id) => openEvent(id) },
 };
 const linkName = (l) => (l ? LINKS[l.t]?.list().find((x) => x[0] === l.id)?.[1] || '' : '');
-const AUTO_ONLY = ['pedido', 'reserva', 'muestra', 'impuesto', 'tarea', 'apertura'];   // estos salen solos: no se ofrecen al escribir uno a mano
+const AUTO_ONLY = ['anuncio', 'pedido', 'reserva', 'muestra', 'impuesto', 'tarea', 'apertura'];   // estos salen solos: no se ofrecen al escribir uno a mano
 export function openEvent(id, { day = '', fresh = false } = {}) {
   let more = false, self = false;
   const upd = (patch, again) => { self = true; c.eventsDb.update(id, patch); self = false; if (again) s.refresh(); };
@@ -157,6 +159,7 @@ export const newEvent = (date = st.ymd()) => openEvent(c.eventsDb.add({ date, wh
 const open = (x) => (x.own ? openEvent(x.ev.id, { day: x.day }) : openAuto(x.key));
 
 // ── Filas ──────────────────────────────────────────────────
+export { row as calRow };
 function row(x, { date = false } = {}) {
   const src = x.own ? null : SRC[x.src.t], late = x.date < st.ymd() && !x.done && (!x.own || x.todo);
   const who = x.own ? st.personNames(x.ev.who || []) : '';

@@ -17,6 +17,8 @@ import { allItems, allSecs, getSec, addItem } from './todo.js';
 import { openEvent, newEvent } from './agenda.js';
 import { allEvents } from './calendar.js';
 import { openDiscount, newDiscount } from './rebajas.js';
+import { openAd, pickAds } from './publicar.js';
+import { allPosts, postName, siteName, POST_STATES } from './anuncios.js';
 import { openSample } from './samples.js';
 import { openGaps } from './completar.js';
 import { openSite } from './web.js';
@@ -58,11 +60,12 @@ const GROUPS = {
   l: { name: 'Listas', icon: 'list', open: (id) => openItem(id), list: () => allItems().map((x) => ({ id: x.id, t: x.text, s: [getSec(x.sec)?.name, x.done ? 'hecho' : ''].filter(Boolean).join(' · '), x: x.notes, at: x.u, low: x.done })) },
   p: { name: 'Pasos para abrir la tienda', icon: 'list', open: (id) => openStep(id), list: () => allSteps().map((x) => ({ id: x.id, t: x.text, s: x.done ? 'hecho' : '', x: x.how, low: x.done })) },
   c: { name: 'Calendario', icon: 'calendar', open: (id) => openEvent(id), list: () => allEvents().map((x) => ({ id: x.id, t: x.title || 'Evento', s: day(x.date), x: x.notes, at: x.u })) },
+  n: { name: 'Anuncios', icon: 'msg', open: (id) => openAd(id), list: () => allPosts().map((x) => ({ id: x.id, t: postName(x), code: x.code, s: [siteName(x.site), POST_STATES.find((y) => y[0] === x.state)?.[1]].filter(Boolean).join(' · '), x: [x.title, x.text, x.notes, 'anuncio publicacion'].join(' '), at: x.u, low: x.state === 'retirado' })) },
   d: { name: 'Descuentos', icon: 'euro', open: (id) => openDiscount(id, again), list: () => st.allDiscounts().map((x) => ({ id: x.id, t: [st.discountText(x), x.name].filter(Boolean).join(' · '), s: '', x: 'descuento rebaja', at: x.u })) },
   m: { name: 'Muestras', icon: 'shirt', open: (id) => openSample(id, again), list: () => st.allSamples().map((x) => { const v = st.getVariant(x.variantId); return { id: x.id, t: v ? `${titleOfV(v)} · ${v.supportName}` : 'Muestra', s: [x.supplier, x.ordered ? `pedida el ${day(x.ordered)}` : ''].filter(Boolean).join(' · '), x: x.notes, at: x.u }; }) },
   a: { name: 'Materiales', icon: 'box', open: (id) => openMaterial(id, again), list: () => st.allMaterials().map((x) => ({ id: x.id, t: x.name || 'Material', s: x.supplier || '', x: x.notes, at: x.u })) },
 };
-const TABS = { works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
+const TABS = { hoy: 'Hoy', works: 'Diseños', stock: 'Existencias', tiendas: 'Tiendas', cal: 'Calendario', listas: 'Listas', ads: 'Anuncios', samples: 'Muestras', sup: 'Proveedores', nums: 'Números', eco: 'Economía', web: 'Web', set: 'Ajustes' };
 // [id, nombre, qué hace, otras palabras con las que buscarlo]
 const ACTIONS = [
   ['nueva', 'Nuevo diseño', () => { nav.setTab('works'); quickAdd(); }, 'crear obra añadir'],
@@ -73,6 +76,7 @@ const ACTIONS = [
   ['evento', 'Nuevo evento', () => newEvent(), 'calendario cita fecha feria'],
   ['encargo', 'Nuevo encargo', () => newJob(), 'cliente medida'],
   ['descuento', 'Nuevo descuento', () => newDiscount({}, again), 'rebaja oferta precio'],
+  ['anuncio', 'Preparar anuncios', () => pickAds(), 'publicar instagram wallapop vinted milanuncios vender'],
   ['completar', 'Completar lo que falta', openGaps, 'sin precio foto descripcion coste rellenar'],
   ['web', 'Abrir la web', () => openSite('inicio'), 'pagina tienda online'],
 ];

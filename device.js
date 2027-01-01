@@ -16,8 +16,11 @@ export const DEFAULTS = {
   lastOrigin: 'Digital',
   open: { productos: true, general: true, tipo: false, fotos: true, archivos: false, calle: true, textos: false, notas: false, p_datos: true, p_var: true, p_fotos: true, p_precio: true, p_muestras: true, p_venta: false, p_stock: true, p_mas: false },
   showProgress: true,         // indicador «7/15 campos»
-  tabs: { samples: true, sup: true, stock: true, nums: true, eco: true, web: true, tiendas: true, cal: true, listas: true },   // pestañas que se ven (Diseños y Ajustes siempre)
+  tabs: { hoy: true, ads: true, samples: true, sup: true, stock: true, nums: true, eco: true, web: true, tiendas: true, cal: true, listas: true },   // pestañas que se ven (Diseños y Ajustes siempre)
   tabOrder: [],               // orden de las pestañas (vacío = el de fábrica; Ajustes va siempre al final)
+  startTab: 'hoy',            // qué se ve al abrir la app: hoy | works
+  hoyOff: [],                 // apartados de «Hoy» que no se ven
+  hoyOrder: [],               // y su orden (vacío = el de fábrica)
   planOpen: true,             // los pasos para abrir la tienda, al final de Listas, desplegados
   askButton: true,            // botón «＋1» de la calle en las tarjetas de la galería
   exportSnooze: 0,            // hasta cuándo no recordar la copia completa fuera de Google
@@ -26,8 +29,8 @@ export const DEFAULTS = {
 };
 
 export let D = null;
-const TAB_IDS = ['works', 'stock', 'eco', 'cal', 'listas', 'tiendas', 'samples', 'sup', 'nums', 'web'];
-export const tabOrder = () => { const o = (D?.tabOrder || []).filter((x) => TAB_IDS.includes(x)); return [...o, ...TAB_IDS.filter((x) => !o.includes(x))]; };
+const TAB_IDS = ['hoy', 'works', 'stock', 'eco', 'cal', 'listas', 'ads', 'tiendas', 'samples', 'sup', 'nums', 'web'];
+export const tabOrder = () => { const o = (D?.tabOrder || []).filter((x) => TAB_IDS.includes(x)); const left = TAB_IDS.filter((x) => !o.includes(x)); return o.length && left.includes('hoy') ? ['hoy', ...o, ...left.filter((x) => x !== 'hoy')] : [...o, ...left]; };   // «Hoy» entra la primera aunque ya hubiera un orden puesto
 const listeners = new Set();
 export const onDeviceChange = (fn) => listeners.add(fn);
 

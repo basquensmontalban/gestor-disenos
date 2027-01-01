@@ -558,6 +558,18 @@
       .scan-pv { min-height: 50dvh; }
       .scan-pv img { max-height: 70dvh; }
     }
+    /* Hoy y Anuncios */
+    .hoyhead { align-items: center; margin-top: 14px; } .hoyhead h2 { margin: 0; font-size: 22px; } .hoyhead p { margin: 2px 0 0; } .hoyacts .btn { flex: none; }
+    .linkbtn[hidden] { display: none; } .hoycols { margin-top: 12px; } @media (min-width: 1000px) { .hoycols { columns: 2; column-gap: 14px; } .hoycols .hoyb { break-inside: avoid; } }
+    .hoyb { margin: 0 0 12px; } .hoyb h3 { display: flex; align-items: center; gap: 8px; } .hoyb h4 { margin: 14px 2px 6px; font-size: 14px; } .hoyb h4.bad { color: var(--bad); } .hoyb .list { margin-top: 6px; }
+    .hoyn { font-size: 12px; background: var(--warn-soft); color: var(--warn); border-radius: 999px; padding: 1px 8px; } .hoyall { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; } .hoyall .linkbtn { padding: 4px 0; }
+    .hoyno { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; } .hoyno .ic { width: 16px; height: 16px; color: var(--accent); }
+    .adlab { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .adlab .lbl { margin: 0; flex: 1; } .adlab .linkbtn { padding: 4px 0; font-size: 13px; } .count-of { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .count-of.bad { color: var(--bad); font-weight: 700; }
+    .adpic { position: relative; aspect-ratio: 1; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; padding: 0; background: var(--line); opacity: .55; } .adpic.on { border-color: var(--accent); opacity: 1; } .adpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .adpic b { position: absolute; top: 4px; left: 4px; background: var(--accent); color: var(--accent-ink); border-radius: 999px; min-width: 22px; line-height: 22px; font-size: 13px; } .adpic small { position: absolute; inset: auto 0 0; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; padding: 2px; }
+    textarea[data-write] { min-height: 210px; } body.has-side .tab { font-size: 10.5px; }
+    .litem > .ltext + .ic { width: 16px; height: 16px; color: var(--muted); flex: none; margin-right: 10px; }
+    .adgo { margin: 14px 0; } .adgo .btn.block { margin-bottom: 10px; }
   </style>
 </head>
 <body>
@@ -572,10 +584,12 @@
   <button id="fabAdd" class="fab2 main" aria-label="Nueva obra" title="Nueva obra"></button>
 
   <nav class="tabbar">
+    <button class="tab" data-tab="hoy"></button>
     <button class="tab" data-tab="works"></button>
     <button class="tab" data-tab="stock"></button>
     <button class="tab" data-tab="cal"></button>
     <button class="tab" data-tab="listas"></button>
+    <button class="tab" data-tab="ads"></button>
     <button class="tab" data-tab="tiendas"></button>
     <button class="tab" data-tab="samples"></button>
     <button class="tab" data-tab="sup"></button>

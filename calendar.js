@@ -5,6 +5,7 @@ import { crud } from './ledger.js';
 import { allItems, itemsDb, getSec, secOf, pathOf } from './todo.js';
 import { restockable, restockDay, restockOf, putRestock, sampleEta, datedSets } from './plan.js';
 import { dueSteps, moveStep, partOf } from './apertura.js';
+import { allPosts, postsDb, siteName } from './anuncios.js';
 import { allJobs, jobOpen, jobLeft, jobStart, jobDays, jobsDb, orderStart, orderDays } from './jobs.js';
 
 const S = () => st.S;
@@ -22,7 +23,7 @@ const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();   // m: 1-12
 export const COLORS = [['11', 'Rojo', '#d50000'], ['4', 'Coral', '#e67c73'], ['6', 'Naranja', '#f4511e'], ['5', 'Amarillo', '#f6bf26'], ['2', 'Verde claro', '#33b679'], ['10', 'Verde', '#0b8043'], ['7', 'Azul claro', '#039be5'], ['9', 'Azul', '#3f51b5'], ['1', 'Lila', '#7986cb'], ['3', 'Morado', '#8e24aa'], ['8', 'Gris', '#616161']];
 export const WARNS = [['no', 'Sin aviso'], ['d1', 'El día antes, a las 9'], ['d2', 'Dos días antes'], ['d3', 'Tres días antes'], ['d7', 'Una semana antes'], ['d14', 'Dos semanas antes']];
 export const TIMED_WARNS = [['m0', 'A la hora'], ['m30', 'Media hora antes'], ['m60', 'Una hora antes'], ['m120', 'Dos horas antes']];
-const BASE = { pago: ['11', 'd1'], cobro: ['10', 'd1'], pedido: ['7', 'd3'], tienda: ['9', 'd3'], reserva: ['8', 'd1'], encargo: ['3', 'd3'], reponer: ['6', 'd1'], tarea: ['1', 'd1'], apertura: ['4', 'd3'], feria: ['5', 'd7'], muestra: ['2', 'no'], diseno: ['4', 'd1'], campana: ['5', 'd1'], impuesto: ['11', 'd7'], otro: ['1', 'd1'] };
+const BASE = { pago: ['11', 'd1'], cobro: ['10', 'd1'], pedido: ['7', 'd3'], tienda: ['9', 'd3'], reserva: ['8', 'd1'], encargo: ['3', 'd3'], reponer: ['6', 'd1'], tarea: ['1', 'd1'], apertura: ['4', 'd3'], feria: ['5', 'd7'], muestra: ['2', 'no'], diseno: ['4', 'd1'], campana: ['5', 'd1'], anuncio: ['3', 'd1'], impuesto: ['11', 'd7'], otro: ['1', 'd1'] };
 export function kindCfg(k) {
   const c = S().settings.calCfg?.[k] || {}, b = BASE[k] || BASE.otro;
   return { color: c.color || b[0], warn: c.warn || b[1], off: !!c.off, noG: !!c.noG };
@@ -134,6 +135,7 @@ export function autoItems(from, to) {
   for (const e of allEvents()) if (+e.prep) for (const x of timesOf(e, addDays(from, +e.prep), addDays(to, +e.prep))) out.push({ key: `prep|${e.id}|${x.day}`, kind: e.kind || 'otro', date: addDays(x.date, -e.prep), title: x.title || 'Sin título', verb: 'Preparar', sub: `es el ${new Date(x.date + 'T12:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}`, src: { t: 'prep', id: e.id, day: x.day }, done: !!e.prepDone?.[x.day] || x.date < today, fixed: true });
   for (const x of allItems()) if (!x.done && isDay(x.date)) out.push({ key: `lista|${x.id}`, kind: 'tarea', date: x.date, title: x.text, sub: [getSec(secOf(x))?.name, ...pathOf(x).map((p) => p.text)].filter(Boolean).join(' › '), warn: x.warn || '', src: { t: 'lista', id: x.id } });
   for (const x of dueSteps()) out.push({ key: `apertura|${x.id}`, kind: 'apertura', date: x.date, title: x.text, sub: partOf(x.part).name, src: { t: 'apertura', id: x.id } });
+  for (const p of allPosts()) if (p.state === 'borrador' && isDay(p.when)) out.push({ key: `anuncio|${p.id}`, kind: 'anuncio', date: p.when, title: prodName(p.variantId), verb: `Publicar en ${siteName(p.site)}`, sub: '', src: { t: 'anuncio', id: p.id } });
   out.push(...datedSets(from, to));
   for (const [d, k, date, title, verb] of st.discountDates()) out.push({ key: `dto|${d.id}|${k}`, kind: 'campana', date, title, verb, sub: 'los precios de la web se envían ese día', src: { t: 'dto', id: d.id }, done: date < today, fixed: true });
   // Lo que tiene que pagar la misma tienda o el mismo canal el mismo día es un solo cobro.
@@ -187,6 +189,7 @@ export function moveAuto(x, date) {
   else if (t === 'llega') putRestock(x.src.id, { ...st.getVariant(x.src.id).restock, eta: date });
   else if (t === 'muestra') st.updateSample(x.src.id, { eta: date });
   else if (t === 'obra') st.updateWork(x.src.id, { nextAt: date });
+  else if (t === 'anuncio') postsDb.update(id, { when: date });
   else if (t === 'gasto') st.updateExpense(x.src.id, { payAt: date });
   else if (t === 'encargo') jobsDb.update(x.src.id, { due: date });
   else if (t === 'paso') st.updateOutlet(x.src.id, { nextAt: date });

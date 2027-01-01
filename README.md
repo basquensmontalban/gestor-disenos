@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.29.0 · fases 1 a 5 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, y paquetes de tipos y exportación), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.30.0 · fases 1 a 6 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, paquetes de tipos y exportación, y anuncios con su registro), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 73 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
+8. Espera a que termine la barra de subida. Deben aparecer 76 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -251,6 +251,29 @@ En **Diseños** sale cuántos datos faltan: precio, coste, foto, descripción en
 
 - **Buscar en todo**: con **Control + K** (Cmd + K en Mac) o la lupa de arriba, desde cualquier pestaña. Encuentra diseños, productos, proveedores, tiendas, ventas, gastos, encargos, listas, eventos, descuentos, muestras, materiales y ajustes, aunque falten tildes o haya una errata. También hace cosas: «nuevo diseño», «apuntar una venta», «nueva tarea»… Se mueve con las flechas y se abre con Intro.
 - **Vistas guardadas**: en Diseños, al poner filtros sale «Guardar vista». Quedan arriba, a un toque, para los dos. Se ordenan arrastrando y se cambian en Ajustes › Vistas guardadas. Hay un filtro nuevo, «Publicación», para vistas como «Láminas sin publicar».
+
+### Hoy
+
+La app se abre en **Hoy**, la primera pestaña: lo que toca (con lo atrasado y los próximos siete días), lo que falta por cobrar, lo que hay que reponer, los tres pasos que tocan para abrir la tienda, los anuncios que hay que cambiar o quitar y las fichas por completar. Casi todo se resuelve ahí mismo: «Ya han pagado», «En marcha», «Hecho», «Atrasar». Arriba hay botones para apuntar una venta, un gasto, un evento, un diseño o una foto.
+
+No guarda nada suyo: cada cosa sigue en su pestaña. Con el engranaje (o en Ajustes › Pantalla «Hoy») se elige qué apartados salen y se ordenan arrastrando. Ahí también se puede volver a abrir la app en Diseños. Todo eso es de cada aparato.
+
+### Anuncios
+
+La app **prepara** los anuncios y **apunta** lo publicado. Publicar lo hacéis vosotros en cada sitio: la app no entra en vuestras cuentas.
+
+1. **Preparar anuncios**: eliges los productos y los sitios. También sale en la ficha de cada producto y al elegir varios diseños o productos.
+2. Cada anuncio sale con su título, su texto, su precio y sus fotos, a la medida del sitio. El texto sale de la descripción del diseño y de los datos del producto, en castellano, catalán o inglés; nunca lleva costes ni notas. Mientras no lo cambies a mano, va al día con la ficha. «Escribirlo con Claude» copia un encargo y carga su respuesta.
+3. En el ordenador, las fotos se descargan; en el móvil se comparten o se guardan. Para Instagram salen en vertical 4:5, enteras con borde blanco o recortadas.
+4. Al publicarlo, toca **Ya está publicado**. Queda apuntado con su fecha, su precio y su enlace, y se abre el siguiente.
+
+Después, la app avisa en Hoy y en la pestaña si hay que **quitar** un anuncio (se ha vendido, está en pausa…), **cambiarle el precio** o **mirar si sigue puesto** (cada dos meses, se cambia). Un anuncio se puede dejar para un día: sale en el Calendario. El registro se descarga en CSV.
+
+En **Ajustes › Anuncios** se cambia todo de cada sitio (límites, cómo acaba el texto, canal de venta, forma de las fotos) y se añaden otros, como Etsy o Facebook.
+
+**Antes de publicar en Vinted**: sus [normas del catálogo](https://www.vinted.es/catalog-rules) no permiten vender artículos hechos a mano para su venta; en la cuenta normal admiten un número reducido de piezas únicas, y en la cuenta Pro, ninguno. En **Wallapop**, las [condiciones](https://about.wallapop.com/condiciones-de-uso/) separan la cuenta personal de la profesional.
+
+Límites de fábrica, consultados el 1 de enero de 2027. Instagram: [Metricool](https://metricool.com/instagram-limits/). Wallapop y Vinted: [Ruit](https://ruit.es/docs/que-se-envia-a-cada-marketplace/). Fotos de Milanuncios: [su ayuda](https://ayuda.milanuncios.com/hc/es/articles/12055305188498-No-se-publican-las-fotos-en-el-anuncio); sus letras son aproximadas.
 
 ### Existencias
 
@@ -602,7 +625,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 73; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 76; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.13.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.

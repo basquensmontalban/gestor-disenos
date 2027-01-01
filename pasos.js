@@ -44,6 +44,8 @@ function row(v, x, { now = false } = {}) {
       h('div', { class: 'row-sub' + (late ? ' bad' : '') }, [when, ok && !x.done ? `${ok} de ${subs.length}` : '', st.personNames(x.who), wait.length ? `después de ${wait.length === 1 ? `«${v.list.find((y) => y.id === wait[0]).text}»` : `${wait.length} pasos`}` : ''].filter(Boolean).join(' · '))),
     x.done ? null : h('button', { class: 'btn small', 'aria-label': `Atrasar ${x.text}`, onclick: () => delaySheet(x.id, () => nav.render()) }, 'Atrasar'));
 }
+// Los que tocan ahora, para la pantalla «Hoy».
+export const nowRows = () => { const v = a.view(); return v.now.map((x) => row(v, x, { now: true })); };
 export function planBlock() {
   if (a.planOff()) return null;
   const v = a.view(), total = v.list.length, ok = total - v.open.length, up = D.planOpen !== false;

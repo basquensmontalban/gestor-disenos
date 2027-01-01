@@ -50,7 +50,7 @@ async function tiffCanvas(file, max) {
   return c;
 }
 
-async function toBitmap(file, max) {
+export async function toBitmap(file, max) {
   if (isTiff(file)) return tiffCanvas(file, max);
   try {
     return await decode(file);

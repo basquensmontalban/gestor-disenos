@@ -1,4 +1,6 @@
 // Productos: lo que se vende de cada obra. Su ficha, su siguiente paso, crear varios de una vez y sus ajustes.
+import { adsBlock, adsNow } from './publicar.js';
+import { postsOf } from './anuncios.js';
 import * as st from './store.js';
 import { setDeviceIn } from './device.js';
 import { METHODS, SCAL_LEVELS, VARIANT_STATES, VATS } from './types.js';
@@ -172,7 +174,8 @@ function phaseField(v, refresh) {
 const phaseSelect = (value, set) => select([['', 'Sin fase concreta'], ...phases()], value || '', { onchange: (e) => set(e.target.value) });
 
 // ── Ficha de un producto ───────────────────────────────────
-const sigP = (vid) => { const v = st.getVariant(vid); return v ? sigOf(v, st.getWork(v.workId), st.samplesOf(vid), st.movesOf(vid), st.photosOf(v.workId), st.attachmentsOf(v.workId), st.ownPhotos(vid), st.getType(st.getWork(v.workId)?.type), st.people(), st.S.settings, st.alive(st.S.suppliers).map((x) => [x.name, x.makes, x.state])) : ''; };
+const sigP = (vid) => sigP0(vid) + JSON.stringify(postsOf(vid).map((p) => [p.id, p.state, p.at, p.when]));
+const sigP0 = (vid) => { const v = st.getVariant(vid); return v ? sigOf(v, st.getWork(v.workId), st.samplesOf(vid), st.movesOf(vid), st.photosOf(v.workId), st.attachmentsOf(v.workId), st.ownPhotos(vid), st.getType(st.getWork(v.workId)?.type), st.people(), st.S.settings, st.alive(st.S.suppliers).map((x) => [x.name, x.makes, x.state])) : ''; };
 export function openProduct(vid, onClose) {
   if (!st.getVariant(vid)) return;
   const refresh = () => { s.refresh(); onClose?.(); };
@@ -242,6 +245,7 @@ export function openProduct(vid, onClose) {
         samples.map((x) => sampleRow(x, () => openSample(x.id, refresh))),
         h('button', { class: 'btn block', style: 'margin:8px 0 4px', onclick: () => newSample(vid, refresh) }, icon('plus'), 'Pedir una muestra')),
       section('p_venta', 'Tienda online', v.shop?.on ? sectionName(v.shop.sec) || 'falta la sección' : 'no está', shopBlock(vid, refresh)),
+      section('p_ads', 'Anuncios', adsNow(vid) || 'en ningún sitio', adsBlock(vid, refresh)),
       section('p_stock', 'Existencias', v.onDemand ? 'bajo demanda' : isSet(v.qty) ? `${v.qty} ud.` : 'sin contar',
         toggle('Bajo demanda', !!v.onDemand, 'Sin existencias: se produce al venderse', (on) => upd({ onDemand: on, qty: on ? null : v.qty }, true)),
         !v.onDemand && st.combosOf(v).length ? comboStock(vid, refresh) : null,

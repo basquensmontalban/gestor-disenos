@@ -27,7 +27,7 @@ const placeInput = (value, onChange, props = {}) => suggestInput(value, st.allPl
 
 // Lo que se cuenta: variantes con cantidad de obras que siguen en marcha.
 const countedList = () => st.works().flatMap((w) => st.variantsOf(w.id)).filter(st.counted);
-const materialsLow = () => st.allMaterials().filter(st.matLow);
+export const materialsLow = () => st.allMaterials().filter(st.matLow);
 export const lowVariants = () => countedList().filter((v) => st.isLow(v) && !st.getWork(v.workId).dest && !['Pausada', 'Retirada'].includes(v.state));
 export const stockAlerts = () => lowVariants().length + materialsLow().length;
 
