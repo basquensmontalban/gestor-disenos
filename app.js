@@ -11,7 +11,7 @@ import { DESTS, SELL } from './types.js';
 import { thumbImg, looksLikePhoto } from './files.js';
 import { openWork, currentWorkId } from './work.js';
 import { bulkProducts } from './products.js';
-import { openPhases, usesPhases, uploadPhase, matchWork, sure, isImage } from './phases.js';
+import { openPhases, usesPhases, lacksCut, cutPhases, phaseName, downloadPhase, uploadPhase, matchWork, sure, isImage } from './phases.js';
 import { cutsOf } from './fondo.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
 import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './settings.js';
@@ -69,11 +69,11 @@ const noFilters = () => Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? 
 // Los filtros puestos, con palabras (para avisar de que no se está viendo todo).
 function filterNames(f = D.filters) {
   return [f.mine && D.person && 'Lo mío', f.author && (st.person(f.author)?.name || 'Autor'), f.state, f.dest && (f.dest === '-' ? 'Sin destino' : destName(f.dest)),
-    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod), f.pub && PUB[f.pub], f.bg && CUT[f.bg]].filter(Boolean);
+    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod), f.pub && PUB[f.pub], f.bg && cutLabel(f.bg)].filter(Boolean);
 }
 const prodKinds = () => { const m = new Map(); for (const t of st.types()) if (!D.typeTab || t.id === D.typeTab) for (const x of t.supports || []) if (!x.hidden && !m.has(x.name)) m.set(x.name, x.name); return [...m.keys()]; };
 const prodName = (x) => (x === '-' ? 'Sin productos' : `Con ${x.toLowerCase()}`);
-const CUT = { sin: 'Con dibujo sin fondo', no: 'Les falta el dibujo sin fondo' };
+const cutLabel = (x) => (x.startsWith('no:') ? `Falta ${phaseName(x.slice(3)).toLowerCase()} sin fondo` : { sin: 'Con dibujo sin fondo', no: 'Sin ningún dibujo sin fondo' }[x]);
 const PUB = { no: 'Sin publicar', si: 'Publicados' };
 const activeFilters = () => F_KEYS.filter((k) => D.filters[k]).length + (onlyReview ? 1 : 0);
 // Obras de las que aún no se ha decidido nada que vender (las que ya tienen destino no cuentan).
@@ -91,7 +91,7 @@ function passes(w, { type = true, personal = false } = {}) {
   if (f.theme && !(w.themes || []).includes(f.theme)) return false;
   if (f.collection && w.collection !== f.collection) return false;
   if (f.tag && !(w.tags || []).includes(f.tag)) return false;
-  if (f.bg && (!usesPhases(w) || (cutsOf(w.id).length > 0) !== (f.bg === 'sin'))) return false;
+  if (f.bg?.startsWith('no:') ? !usesPhases(w) || !lacksCut(w.id, f.bg.slice(3)) : f.bg && (!usesPhases(w) || (cutsOf(w.id).length > 0) !== (f.bg === 'sin'))) return false;
   if (f.prod === '-' && !noProducts(w)) return false;
   // Producto y publicación van juntos: «Láminas sin publicar» son las que tienen una lámina que no está publicada.
   if ((f.prod && f.prod !== '-') || f.pub) if (!st.variantsOf(w.id).some((v) => (!f.prod || f.prod === '-' || v.supportName === f.prod) && (!f.pub || (f.pub === 'si' ? v.state === 'Publicada' : !['Publicada', 'Retirada'].includes(v.state))))) return false;
@@ -128,7 +128,7 @@ function filterSheet() {
       opt('Tienda o personal', 'sell', [...SELL, ['-', 'Sin decidir']], 'Todas menos las personales'),
       opt('Productos', 'prod', [['-', 'Sin productos todavía'], ...prodKinds().map((x) => [x, prodName(x)])], 'Todas'),
       opt('Publicación', 'pub', [['no', 'Con productos sin publicar'], ['si', 'Con productos publicados']], 'Todas'),
-      opt('Dibujo sin fondo', 'bg', [['sin', 'Lo tienen'], ['no', 'Les falta']], 'Todas'),
+      opt('Dibujo sin fondo', 'bg', [['sin', 'Tienen alguno'], ['no', 'No tienen ninguno'], ...cutPhases().map(([id, l]) => [`no:${id}`, `Les falta el de ${l.toLowerCase()}`])], 'Todas'),
       opt('Temática', 'theme', uniq(ws.flatMap((w) => w.themes || [])).map((x) => [x, x])),
       opt('Colección', 'collection', uniq(ws.map((w) => w.collection)).map((x) => [x, x])),
       opt('Etiqueta', 'tag', (st.S.settings.tags || []).map((x) => [x, x])),
@@ -253,6 +253,7 @@ function renderWorks(main) {
     names.length ? h('div', { class: 'strip soft filtered' }, icon('filter'), h('span', {}, names.length > 1 ? 'Filtros puestos: ' : 'Filtro puesto: ', h('b', {}, names.join(' + ')), `. Se ven ${ofType.filter((w) => passes(w)).length} de ${ofType.length}`),
       h('button', { class: 'linkbtn', onclick: () => setDevice({ filters: noFilters() }) }, names.length > 1 ? 'Quitar los filtros' : 'Quitar el filtro'),
       views().some((v) => sameView(v, curView())) ? null : h('button', { class: 'linkbtn', onclick: () => saveView(curView(), suggestName()) }, 'Guardar vista')) : null,
+    D.filters.bg?.startsWith('no:') && visibleWorks().length ? h('button', { class: 'strip', onclick: () => downloadPhase(D.filters.bg.slice(3), { lack: true, ids: visibleWorks().map((w) => w.id) }) }, icon('download'), `Descargar ${phaseName(D.filters.bg.slice(3)).toLowerCase()} de los que ves`, h('small', {}, 'Para quitarles el fondo')) : null,
     D.filters.prod === '-' && bare ? h('button', { class: 'strip', onclick: () => bulkProducts({ typeId: D.typeTab }) }, icon('grid'), 'Crear un producto en varias obras', h('small', {}, 'Todas de una vez')) : null,
     scanCount() ? h('button', { class: 'strip', onclick: resumeScans }, icon('images'), 'Escaneos por pasar a ficha', h('small', {}, scanCount() === 1 ? '1 imagen · Seguir' : `${scanCount()} imágenes · Seguir`)) : null,
     lackN ? h('button', { class: 'strip', onclick: openGaps }, icon('edit'), 'Completar lo que falta', h('small', {}, `${lackN} ${lackN === 1 ? 'dato' : 'datos'}`)) : null,

@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.32.1 · fases 1 a 6 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, paquetes de tipos y exportación, y anuncios con su registro), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.33.1 · fases 1 a 6 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, paquetes de tipos y exportación, y anuncios con su registro), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -404,10 +404,12 @@ Arrastra las imágenes a la app, todas juntas o en un ZIP, desde cualquier pesta
 - **Si tiene fondo**: lo mira en la imagen. Si el nombre dice «sin fondo» pero lo tiene, avisa y no la guarda sola.
 - **Para qué prendas vale**: la línea negra y el lápiz, para claras; la línea blanca, para oscuras; con relleno o acuarela, para cualquiera. Es una propuesta. Las opciones se cambian en Ajustes › Menús y listas › Para qué prendas.
 - Al terminar sale lo que ha hecho, para corregirlo ahí mismo o deshacerlo todo.
-- Las que ya estaban (mismo nombre y mismo peso) no se repiten, y las vistas de comprobación se quedan fuera.
+- Solo se suben las nuevas. Las que ya estaban (mismo nombre y mismo peso) salen aparte, y puedes marcar una a una las que quieras subir otra vez. Las vistas de comprobación se quedan fuera.
 - Las que no tienen fondo se guardan enteras, sin pasarlas a JPG. Las que subisteis antes de la 0.32 se corrigen solas, y un aviso ofrece quitar las fotos con fondo blanco que dejaron.
 
-Dónde se ven: en la ficha del diseño, apartado **Fotos › Sin fondo**; en cada camiseta, sudadera o bolsa, como **Dibujo sin fondo para imprimir**; en el filtro **Dibujo sin fondo** de Diseños (lo tienen o les falta); y en **Imágenes por fase**, para verlas, cambiarlas de golpe y descargarlas.
+Dónde se ven: en la ficha del diseño, apartado **Fotos › Sin fondo**; en cada camiseta, sudadera o bolsa, como **Dibujo sin fondo para imprimir**; en el filtro **Dibujo sin fondo** de Diseños (tienen alguno, no tienen ninguno o les falta el de una fase); y en **Imágenes por fase**, para verlas, cambiarlas de golpe y descargarlas.
+
+**Las que aún no tienen versión sin fondo**: en **Diseños › Imágenes por fase › Sin versión sin fondo**, toca la fase. Salen los diseños que tienen ese dibujo, pero todavía no sin fondo, y se bajan todos juntos en un ZIP o directamente a una carpeta del ordenador (Chrome o Edge). Cada archivo lleva el código, el nombre y la fase: `D004_casitas-de-porto_acuarela.jpg`. También se pueden filtrar en Diseños, con el filtro **Dibujo sin fondo**, y descargar los que se ven. Los personales no entran si no lo pides.
 
 Para que pregunte siempre antes de guardar: Ajustes › Fases de las imágenes › **Guardar solas las que se reconocen**.
 
