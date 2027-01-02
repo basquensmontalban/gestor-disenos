@@ -6,10 +6,12 @@ import * as st from './store.js';
 import * as g from './google.js';
 import { blobGet } from './db.js';
 import { PHASES } from './types.js';
-import { decodeImage, fmtSize } from './media.js';
-import { reduceScan } from './scale.js';
-import { ZipWriter } from './zip.js';
-import { thumbImg, scanFor, addPhotos, addAttachments, openPhoto, openFile, scanBox, scanMB } from './files.js';
+import { decodeImage, makeThumb, keepsAlpha, fmtSize } from './media.js';
+import { reduceScan, MID } from './scale.js';
+import { ZipWriter, readZip } from './zip.js';
+import { measure } from './checks.js';
+import { BG, bgOf, canAlpha, setBg, look, lookAll, lookStored, flatCopies, wears, wearName, wearByName, proposeWear, saysCut, isPreview, alphaCls } from './fondo.js';
+import { thumbImg, scanFor, addPhotos, addAttachments, MIME, openPhoto, openFile, scanBox, scanMB, MID_MB } from './files.js';
 import { pickWork } from './capture.js';
 import { bulkProducts } from './products.js';
 import { openMenu } from './lists.js';
@@ -31,12 +33,12 @@ export function imagesOf(workId) {
   for (const p of st.photosOf(workId)) {
     const s = scanFor(p);
     if (s) used.add(s.id);
-    out.push({ id: p.id, workId, photo: p, file: s || null, show: p, phase: p.phase || s?.phase || '', by: p.phase ? p.phaseBy : s?.phaseBy });
+    out.push({ id: p.id, workId, photo: p, file: s || null, show: p, phase: p.phase || s?.phase || '', by: p.phase ? p.phaseBy : s?.phaseBy, bg: 'con', wear: '' });
   }
   for (const f of st.attachmentsOf(workId)) {
     const e = extOf(f.orig || f.dname);
     if (used.has(f.id) || !(RASTER.test(e) || VECTOR.test(e)) || (!f.phase && (type?.printRoles || []).concat('mockup').includes(f.role))) continue;
-    out.push({ id: f.id, workId, photo: null, file: f, show: f, phase: f.phase || '', by: f.phaseBy });
+    out.push({ id: f.id, workId, photo: null, file: f, show: f, phase: f.phase || '', by: f.phaseBy, bg: bgOf(f), wear: f.wear || '' });
   }
   return out;
 }
@@ -66,7 +68,9 @@ export function phaseByName(name) {
   const words = st.norm(name).split(/[^a-z0-9]+/).filter(Boolean), stem = (x) => x.replace(/(es|s)$/, '');
   const has = words.map(stem);
   const hit = phases().map(([id, label]) => ({ id, w: st.norm(label).split(/[^a-z0-9]+/).filter((x) => x.length > 2).map(stem) })).filter((x) => x.w.length && x.w.every((y) => has.includes(y))).sort((a, b) => b.w.length - a.w.length)[0];
-  return hit?.id || '';
+  if (hit) return hit.id;
+  // Otras maneras de llamar a la línea.
+  return phases().some((x) => x[0] === 'linea') && (words.some((x) => /^(delinead[oa]r?|entintad[oa])$/.test(x)) || /relleno blanco/.test(words.join(' '))) ? 'linea' : '';
 }
 // Medidas de una miniatura: cuánto papel hay en los bordes, cuánto color, cómo de oscuro es el trazo y si el fondo está desenfocado.
 export function features({ data, width: w, height: h2 }) {
@@ -135,25 +139,37 @@ export async function afterPhoto(f, thumb, source, reduced) {
 
 // ── Pantalla principal ─────────────────────────────────────
 export function openPhases() {
+  let closed = false;
   const s = openSheet('Imágenes por fase', () => {
     const all = allImages(), ws = st.works().filter(usesPhases), un = all.filter((x) => !x.phase).length, auto = all.filter((x) => x.phase && x.by === 'auto').length;
     const row = ([id, label]) => {
       const l = all.filter((x) => x.phase === id), n = new Set(l.map((x) => x.workId)).size;
-      return h('button', { class: 'row', disabled: !l.length, onclick: () => downloadPhase(id) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, label), h('div', { class: 'row-sub' }, l.length ? `${plural(l.length, 'imagen', 'imágenes')} en ${plural(n, 'diseño', 'diseños')}` : 'ninguna todavía')), l.length ? icon('download') : null);
+      return h('button', { class: 'row', disabled: !l.length, onclick: () => downloadPhase(id) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, label), h('div', { class: 'row-sub' }, l.length ? [`${plural(l.length, 'imagen', 'imágenes')} en ${plural(n, 'diseño', 'diseños')}`, cuts(l) ? `${cuts(l)} sin fondo` : ''].filter(Boolean).join(' · ') : 'ninguna todavía')), l.length ? icon('download') : null);
     };
+    const cutN = all.filter((x) => x.bg === 'sin'), none = [...wears(true).map(([id, l]) => [id, l]), ['', 'Sin decidir']].map(([id, l]) => [l, cutN.filter((x) => x.wear === id).length]).filter((x) => x[1]);
     return [
+      flatNote(() => s.refresh()),
       h('button', { class: 'btn block primary', onclick: () => classify() }, icon('grid'), un ? `Clasificar ${plural(un, 'imagen', 'imágenes')}` : auto ? `Repasar ${plural(auto, 'propuesta', 'propuestas')}` : 'Ver y cambiar las fases'),
       h('button', { class: 'btn block', onclick: () => uploadPhase() }, icon('cloud'), 'Subir archivos, cada uno a su diseño'),
       h('h3', {}, 'Descargar todas las de una fase'),
-      h('div', { class: 'list' }, phases().map(row)),
+      h('div', { class: 'list' }, phases().map(row),
+        h('button', { class: 'row', disabled: !cutN.length, onclick: () => downloadPhase(null) }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, 'Sin fondo, de cualquier fase'), h('div', { class: 'row-sub' }, cutN.length ? none.map(([l, n]) => `${l.toLowerCase()}: ${n}`).join(' · ') : 'ninguna todavía')), cutN.length ? icon('download') : null)),
       h('p', { class: 'hint' }, `Cuentan ${plural(ws.length, 'diseño', 'diseños')} de ${phaseTypes().map((t) => st.getType(t)?.name.toLowerCase()).filter(Boolean).join(', ')}. `, h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => openMenu('phases') }, 'Cambiar o añadir fases')),
     ];
-  }, { live: true, onClose: () => nav.rerender?.() });
+  }, { live: true, onClose: () => { closed = true; nav.rerender?.(); } });
+  lookStored(() => closed).then((n) => { if (n && !closed) s.refresh(); });
 }
+// Un toque para quitar las copias con fondo blanco que dejó la versión anterior. Van a la papelera: se pueden recuperar.
+function flatNote(done) {
+  const l = flatCopies();
+  return l.length ? h('div', { class: 'note-box' }, `${l.length === 1 ? 'Un dibujo sin fondo se subió' : `${l.length} dibujos sin fondo se subieron`} con una versión anterior y ${l.length === 1 ? 'dejó además una foto' : 'dejaron además fotos'} con el fondo blanco. ${l.length === 1 ? 'El dibujo está bien y la foto sobra' : 'Los dibujos están bien y esas fotos sobran'}. `,
+    h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => { l.forEach((f) => st.trashFile(f.id)); done(); nav.rerender?.(); toast(`${plural(l.length, 'foto quitada', 'fotos quitadas')}`, { action: 'Deshacer', onAction: () => { l.forEach((f) => st.restoreFile(f.id)); done(); nav.rerender?.(); } }); } }, l.length === 1 ? 'Quitar esa foto' : `Quitar esas ${l.length} fotos`)) : null;
+}
+const cuts = (l) => l.filter((x) => x.bg === 'sin').length;
 
 // ── Clasificar varias a la vez ─────────────────────────────
 export function classify({ workId = null } = {}) {
-  let tab = null, closed = false, busy = '', last = null;
+  let tab = null, bgF = '', closed = false, busy = '', last = null;
   const on = new Set(), list = () => (workId ? imagesOf(workId) : allImages());
   const bar = h('div', { class: 'phbar' });
   const prog = h('p', { class: 'muted', style: 'margin:0 0 8px' });
@@ -163,10 +179,25 @@ export function classify({ workId = null } = {}) {
     on.clear(); s.refresh();
     toast(`${plural(xs.length, 'imagen', 'imágenes')} en «${phase ? phaseName(phase) : 'Sin fase'}»`, { action: 'Deshacer', onAction: () => { const now = list(); old.forEach(([id, p, by]) => { const x = now.find((y) => y.id === id); if (x) setPhase(x, p, by); }); s.refresh(); } });
   };
+  // El fondo y las prendas, solo en las que pueden no tenerlo: un JPG siempre lo tiene.
+  const change = (patch, text) => {
+    const xs = list().filter((x) => on.has(x.id) && canAlpha(x.file) && (!('wear' in patch) || x.bg === 'sin')), old = xs.map(({ file: f }) => [f.id, { bg: f.bg || '', bgBy: f.bgBy || '', wear: f.wear || '', wearBy: f.wearBy || '' }]);
+    if (!xs.length) return toast('Son fotos en JPG: siempre tienen fondo');
+    const skip = on.size - xs.length;
+    xs.forEach((x) => ('bg' in patch ? setBg(x.file, patch.bg) : st.updateFile(x.file.id, { ...patch, wearBy: 'user' })));
+    on.clear(); s.refresh();
+    toast(`${plural(xs.length, 'imagen', 'imágenes')}: ${text.toLowerCase()}${skip ? `. ${plural(skip, 'foto se queda', 'fotos se quedan')} igual` : ''}`, { action: 'Deshacer', onAction: () => { old.forEach(([id, p]) => st.updateFile(id, p)); s.refresh(); } });
+  };
+  const moreBar = () => {
+    const xs = list().filter((x) => on.has(x.id) && canAlpha(x.file));
+    return xs.length ? [h('div', { class: 'lbl', style: 'margin-top:8px' }, 'Fondo'), h('div', { class: 'chipset' }, BG.map(([id, l]) => h('button', { class: 'chip', onclick: () => change({ bg: id }, l) }, l)), xs.some((x) => x.bg === 'sin') ? wears().map(([id, l]) => h('button', { class: 'chip', onclick: () => change({ wear: id }, l) }, l)) : null)] : null;
+  };
   const paintBar = () => setKids(bar, on.size ? [h('div', { class: 'lbl' }, `${plural(on.size, 'elegida', 'elegidas')}: pasar a`), h('div', { class: 'chipset' }, phases().filter((x) => x[0] !== tab).map(([id, l]) => h('button', { class: 'chip', onclick: () => move([...on], id) }, l)),
-    h('button', { class: 'chip', onclick: () => move([...on], '') }, 'Ninguna'), h('button', { class: 'linkbtn', onclick: () => { on.clear(); s.refresh(); } }, 'Quitar la selección'))] : null);
+    h('button', { class: 'chip', onclick: () => move([...on], '') }, 'Ninguna'), h('button', { class: 'linkbtn', onclick: () => { on.clear(); s.refresh(); } }, 'Quitar la selección')), moreBar()] : null);
   const s = openSheet(workId ? `Fases de ${st.workTitle(st.getWork(workId))}` : 'Clasificar imágenes', () => {
-    const all = list(), count = (id) => all.filter((x) => x.phase === id).length;
+    const every = list(), nCut = cuts(every);
+    if (!nCut) bgF = '';
+    const all = every.filter((x) => !bgF || (x.bg || 'con') === bgF), count = (id) => all.filter((x) => x.phase === id).length;
     const tabs = [['', 'Sin clasificar'], ...phases(true).filter((x) => !x.off || count(x[0]))];
     if (tab === null || (!count(tab) && tab === '')) tab = count('') ? '' : tabs.find(([id]) => id && count(id))?.[0] || '';
     const here = all.filter((x) => x.phase === tab).sort((a, b) => String(st.getWork(a.workId).code).localeCompare(String(st.getWork(b.workId).code), 'es', { numeric: true }));
@@ -183,7 +214,7 @@ export function classify({ workId = null } = {}) {
         grid.querySelectorAll('.phc').forEach((c, i) => c.classList.toggle('on', on.has(here[i].id)));
         paintBar();
       };
-      box.append(h('button', { class: 'pth', 'aria-label': `Elegir ${st.getWork(x.workId).code}`, onclick: flip }, h('span', { class: 'ph' }, icon('image')), /^image\//.test(x.show.mime || '') && (!/tiff/.test(x.show.mime) || g.thumbCached(x.show.id)) ? thumbImg(x.show) : null, h('span', { class: 'tick' }, icon('check'))),
+      box.append(h('button', { class: 'pth' + alphaCls(x.show), 'aria-label': `Elegir ${st.getWork(x.workId).code}`, onclick: flip }, h('span', { class: 'ph' }, icon('image')), /^image\//.test(x.show.mime || '') && (!/tiff/.test(x.show.mime) || g.thumbCached(x.show.id)) ? thumbImg(x.show) : null, x.bg === 'sin' ? h('span', { class: 'phase' }, x.wear ? wearName(x.wear) : 'Sin fondo') : null, h('span', { class: 'tick' }, icon('check'))),
         h('button', { class: 'phname', title: 'Verla grande', onclick: () => openImage(x, { onChange: () => s.refresh() }) }, st.getWork(x.workId).code || st.workTitle(st.getWork(x.workId))));
       return box;
     };
@@ -191,6 +222,7 @@ export function classify({ workId = null } = {}) {
     prog.textContent = busy;
     return [
       h('div', { class: 'chipset', style: 'margin-bottom:10px' }, tabs.map(([id, l]) => h('button', { class: 'chip' + (tab === id ? ' on' : ''), onclick: () => { tab = id; on.clear(); s.refresh(); } }, l, h('small', {}, String(count(id)))))),
+      nCut ? h('div', { class: 'seg', style: 'margin-bottom:10px' }, [['', 'Todas'], ...BG].map(([id, l]) => h('button', { class: bgF === id ? 'on' : '', 'aria-pressed': String(bgF === id), onclick: () => { bgF = id; on.clear(); s.refresh(); } }, l))) : null,
       prog,
       here.length ? [h('p', { class: 'hint', style: 'margin-top:0' }, tab ? 'Toca las que no sean de aquí y elige su fase. Al tocar el código se ve grande.' : 'Toca varias y elige su fase.'),
         h('div', { class: 'btn-row' }, h('button', { class: 'btn small', onclick: () => { if (on.size === here.length) on.clear(); else here.forEach((x) => on.add(x.id)); s.refresh(); } }, on.size === here.length ? 'Quitar todas' : 'Elegir todas'),
@@ -199,6 +231,7 @@ export function classify({ workId = null } = {}) {
       bar,
     ];
   }, { cls: 'wide', onClose: () => { closed = true; nav.rerender?.(); } });
+  lookAll(list().map((x) => x.file).filter(Boolean), () => closed).then((n) => { if (n && !closed && !on.size) s.refresh(); });
   const todo = list().filter((x) => !x.phase).length;
   if (todo) {
     busy = `Mirando ${plural(todo, 'imagen', 'imágenes')}…`; prog.textContent = busy;
@@ -212,32 +245,37 @@ export function classify({ workId = null } = {}) {
 // ── Descargar todas las de una fase ────────────────────────
 const slug = (x) => st.norm(x).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'imagen';
 export function downloadPhase(phase) {
-  let size = 'real', which = 'normal', busy = null;
+  // Sin fase: todas las que no tienen fondo.
+  const title = phase === null ? 'Sin fondo' : phaseName(phase);
+  let size = 'real', which = 'normal', busy = null, bg = phase === null ? 'sin' : '', wear = '';
+  const fits = (x) => (phase === null || x.phase === phase) && (!bg || (x.bg || 'con') === bg) && (bg !== 'sin' || !wear || x.wear === wear || (x.wear === 'todas' && wear !== '-') || (wear === '-' && !x.wear));
   const small = (x) => !x.file && Math.max(x.photo.w || 0, x.photo.h || 0) < 2400;
-  const s = openSheet(`Descargar: ${phaseName(phase)}`, () => {
+  const s = openSheet(`Descargar: ${title}`, () => {
     const vec = new Set(allImages().filter((x) => x.phase === 'vector').map((x) => x.workId));
     const ws = st.works().filter((w) => usesPhases(w) && (which === 'all' || !st.isPersonal(w)) && (which !== 'novec' || !vec.has(w.id)) && (which !== 'shop' || w.sell === 'si'));
-    const got = ws.map((w) => ({ w, l: imagesOf(w.id).filter((x) => x.phase === phase) }));
+    const got = ws.map((w) => ({ w, l: imagesOf(w.id).filter(fits) })), some = allImages().some((x) => x.bg === 'sin' && (phase === null || x.phase === phase));
     const list = got.flatMap((x) => x.l), missing = got.filter((x) => !x.l.length).map((x) => x.w), low = list.filter(small), auto = list.filter((x) => x.by === 'auto');
     const bytes = st.sumBy(list, (x) => (x.file || x.photo).size || 0);
     if (busy) return [h('p', {}, h('b', {}, busy.text)), h('div', { class: 'progressbar' }, h('i', { style: `width:${Math.round(busy.k * 100)}%` })), h('p', { class: 'muted' }, 'No cierres la app hasta que termine.'), h('button', { class: 'btn block', onclick: () => { busy.stop = true; } }, 'Cancelar')];
     return [
       field('Qué diseños', select([['normal', 'Todos menos los personales'], ['shop', 'Solo los de «Para la tienda»'], ...(phase === 'vector' ? [] : [['novec', `Los que no tienen «${phaseName('vector')}»`]]), ['all', 'Todos, también los personales']], which, { onchange: (e) => { which = e.target.value; s.refresh(); } })),
-      phase === 'vector' ? null : field('Tamaño', chips([['real', 'Real'], ['rec', 'Recomendado (JPG a 300 ppp)']], size, (v) => { size = v; }, { allowNone: false }), 'Para vectorizar, mejor el real'),
-      h('p', {}, h('b', {}, plural(list.length, 'imagen', 'imágenes')), ` de ${plural(got.length - missing.length, 'diseño', 'diseños')}, unos ${fmtSize(bytes)}. Cada archivo lleva el código de su diseño: ${ws[0]?.code || 'D014'}_${slug(phaseName(phase))}.`),
+      some && phase !== null ? field('Fondo', chips([['', 'Todas'], ...BG], bg, (v) => { bg = v; s.refresh(); }, { allowNone: false })) : null,
+      some && bg === 'sin' ? field('Para qué prendas', select([['', 'Todas'], ...wears(), ['-', 'Sin decidir']], wear, { onchange: (e) => { wear = e.target.value; s.refresh(); } }), wear && wear !== '-' && wear !== 'todas' ? `Entran también las de «${wearName('todas')}»` : null) : null,
+      phase === 'vector' || bg === 'sin' ? null : field('Tamaño', chips([['real', 'Real'], ['mid', `${MID} ppp (JPG)`], ['rec', 'Recomendado (JPG a 300 ppp)']], size, (v) => { size = v; }, { allowNone: false }), some ? 'Las que no tienen fondo bajan siempre enteras, en su formato: un JPG se lo pondría' : 'Para vectorizar, mejor el real'),
+      h('p', {}, h('b', {}, plural(list.length, 'imagen', 'imágenes')), ` de ${plural(got.length - missing.length, 'diseño', 'diseños')}, unos ${fmtSize(bytes)}. Cada archivo lleva el código de su diseño: ${ws[0]?.code || 'D014'}_${slug(title)}.`),
       low.length ? h('div', { class: 'note-box' }, `${low.length === list.length ? 'De todas' : 'De ' + low.length} solo está la foto reducida (hasta ${Math.max(...low.map((x) => Math.max(x.photo.w || 0, x.photo.h || 0))).toLocaleString('es-ES')} px), no el original. Para un A3 conviene volver a subir los originales en «Subir archivos».`) : null,
       auto.length ? h('p', { class: 'hint' }, `${plural(auto.length, 'lleva la fase propuesta por la app y está', 'llevan la fase propuesta por la app y están')} sin repasar.`) : null,
-      missing.length ? h('details', { class: 'hint', style: 'margin:8px 0' }, h('summary', {}, `${plural(missing.length, 'diseño no tiene', 'diseños no tienen')} esta fase`), h('p', {}, missing.map((w) => `${w.code || ''} ${st.workTitle(w)}`.trim()).join(', '))) : null,
+      missing.length ? h('details', { class: 'hint', style: 'margin:8px 0' }, h('summary', {}, `${plural(missing.length, 'diseño no tiene', 'diseños no tienen')} ${phase === null ? 'ninguna sin fondo' : 'esta fase'}`), h('p', {}, missing.map((w) => `${w.code || ''} ${st.workTitle(w)}`.trim()).join(', '))) : null,
       h('button', { class: 'btn block primary', disabled: !list.length, onclick: () => run(list, missing) }, icon('download'), 'Descargar en ZIP'),
     ];
   });
   async function run(list, missing) {
-    const max = (+st.S.settings.phaseZip || 500) * 1048576, name = slug(phaseName(phase)), fail = [];
+    const max = (+st.S.settings.phaseZip || 500) * 1048576, name = slug(title), fail = [];
     let zip = new ZipWriter(), part = 1, inZip = 0;
     busy = { text: 'Preparando…', k: 0, stop: false }; s.refresh();
     const close = async (end) => {
       if (!inZip) return;
-      if (end) { const notes = [missing.length ? 'Diseños sin esta fase:\r\n' + missing.map((w) => `${w.code || ''} ${st.workTitle(w)}`).join('\r\n') : '', fail.length ? 'No se han podido bajar:\r\n' + fail.join('\r\n') : ''].filter(Boolean).join('\r\n\r\n'); if (notes) await zip.add('LEEME.txt', '\uFEFF' + notes); }
+      if (end) { const notes = [missing.length ? `Diseños que no tienen «${title}»:\r\n` + missing.map((w) => `${w.code || ''} ${st.workTitle(w)}`).join('\r\n') : '', fail.length ? 'No se han podido bajar:\r\n' + fail.join('\r\n') : ''].filter(Boolean).join('\r\n\r\n'); if (notes) await zip.add('LEEME.txt', '\uFEFF' + notes); }
       download(`${name}-${st.ymd()}${part > 1 || !end ? '-parte-' + part : ''}.zip`, await zip.finish());
       zip = new ZipWriter(); part++; inZip = 0;
     };
@@ -250,9 +288,10 @@ export function downloadPhase(phase) {
           let b = await g.fileBlob(f), e = extOf(f.orig || f.dname) || 'jpg';
           if (!b) throw new Error('todavía no ha subido desde el otro aparato');
           if (f.kind === 'photo') e = 'jpg';
-          else if (size === 'rec' && RASTER.test(e)) { b = (await reduceScan(b, f.orig || f.dname, { box: scanBox(), maxMB: scanMB() })).blob; e = 'jpg'; }
+          else if (size !== 'real' && x.bg !== 'sin' && RASTER.test(e)) { b = (await reduceScan(b, f.orig || f.dname, size === 'mid' ? { ppp: MID, src: f.meas?.ppp || null, maxMB: MID_MB } : { box: scanBox(), maxMB: scanMB() })).blob; e = 'jpg'; }
           if (inZip && zip.offset + b.size > max) await close(false);
-          await zip.add(`${w.code || slug(st.workTitle(w))}_${name}.${e}`, b, new Date(f.c || Date.now()));
+          const what = x.bg === 'sin' ? [x.phase && slug(phaseName(x.phase)), 'sin-fondo', x.wear && slug(wearName(x.wear))].filter(Boolean).join('_') : name;
+          await zip.add(`${w.code || slug(st.workTitle(w))}_${what}.${e}`, b, new Date(f.c || Date.now()));
           inZip++;
         } catch (e) { fail.push(`${w.code || ''} ${st.workTitle(w)} (${e.message})`); }
       }
@@ -270,72 +309,167 @@ export function matchWork(name) {
   const files = st.alive(st.S.files).filter((f) => f.workId && !f.trashed && st.getWork(f.workId) && !st.getWork(f.workId).trashed);
   const ws = st.works();
   for (const c of codes) { const w = ws.find((x) => String(x.code).toUpperCase() === c); if (w) return { workId: w.id, how: 'code' }; }
-  for (const c of codes) { const ids = new Set(files.filter((f) => String(f.dname || '').toUpperCase().startsWith(c + '_')).map((f) => f.workId)); if (ids.size === 1) return { workId: [...ids][0], how: 'old' }; }
+  for (const c of codes) { const ids = new Set(files.filter((f) => [f.dname, f.orig].some((x) => String(x || '').toUpperCase().startsWith(c + '_'))).map((f) => f.workId)); if (ids.size === 1) return { workId: [...ids][0], how: 'old' }; }
+  // Por el nombre del diseño («casitas-de-porto_linea.png»): el más largo que encaje, si solo hay uno.
+  const n = `-${slug(base)}-`, hit = ws.map((w) => [w.id, slug(st.workTitle(w))]).filter(([, t]) => t.length > 5 && n.includes(`-${t}-`)).sort((a, b) => b[1].length - a[1].length);
+  if (hit.length && hit[1]?.[1] !== hit[0][1]) return { workId: hit[0][0], how: 'title' };
   const same = files.filter((f) => baseOf(f.orig) === baseOf(name)), ids = new Set(same.map((f) => f.workId));
   if (ids.size === 1 && baseOf(name).length > 3) return { workId: [...ids][0], how: 'name', like: same[0] };
   return { workId: '', how: '' };
 }
+// El nombre del diseño que dice un archivo: de «SIN-CODIGO_farmacia-nadal_acuarela_sin-fondo_v01.png», «Farmacia nadal».
+export function titleFrom(name) {
+  const known = new Set(phases(true).map((x) => slug(x[1]))), parts = String(name).replace(/\.[^.]+$/, '').split('_').filter((p) => p && !/^(sin-codigo|[a-zñ]{1,4}\d{2,}|v\d+|sin-fondo|delineador|\d+|linea-.*|relleno-.*|escaneo.*|img|dsc|foto|scan)$/i.test(p) && !known.has(slug(p)));
+  const t = (parts[0] || '').replace(/[-\s]+/g, ' ').trim();
+  return /[a-zñ]{3}/i.test(t) && !/^(img|dsc|scan|image|foto|captura|whatsapp)\b/i.test(t) ? t[0].toUpperCase() + t.slice(1) : '';
+}
+// Lo bastante claro para guardarla sin preguntar. «IMG_0012» se repite en cualquier cámara: no vale por sí solo.
+export const sure = (m, name) => !!m.workId && (m.how !== 'name' || !/^(img|dsc|dscn|pxl|image|imagen|foto|photo|scan|escaneo|captura|whatsapp)?[\s_-]*[\d\s_().-]*$/i.test(baseOf(name)));
+export const isImage = (name) => RASTER.test(extOf(name)) || VECTOR.test(extOf(name));
 export async function uploadPhase({ files = null } = {}) {
-  let rows = [], busy = '';
-  const add = async (fs) => {
+  const auto = st.S.settings.phaseAuto !== false, sent = [];
+  const needs = (r) => usesPhases(st.getWork(r.workId));
+  const isReady = (r) => !!r.workId && (!!r.phase || !needs(r));
+  let rows = [], busy = '', looking = '', over = false, queue = Promise.resolve();
+  // Si ya está en su diseño (mismo nombre y mismo peso), no se sube otra vez.
+  const isThere = (r) => !!r.workId && st.attachmentsOf(r.workId).some((f) => f.size === r.f.size && baseOf(f.orig) === baseOf(r.f.name));
+  const expand = async (fs) => {
+    const out = [];
     for (const f of fs) {
-      if (rows.some((r) => r.f.name === f.name && r.f.size === f.size)) continue;
-      const m = matchWork(f.name), e = extOf(f.name);
-      rows.push({ f, ...m, ok: VECTOR.test(e) || RASTER.test(e), phase: VECTOR.test(e) ? 'vector' : m.like?.phase || phaseByName(f.name.replace(/^[A-Z]+\d+/i, '')) || '' });
+      if (extOf(f.name) !== 'zip') { out.push(f); continue; }
+      try { out.push(...await readZip(f, MIME)); } catch (e) { toast(`No se puede abrir «${f.name}»: ${e.message}`, { ms: 9000 }); }
     }
-    s.refresh();
-    // Las que no dicen su fase en el nombre se miran.
-    for (const r of rows.filter((x) => x.ok && !x.phase && !/^tiff?$/.test(extOf(x.f.name)))) { r.phase = await guessPhase(r.f, ''); }
-    s.refresh();
+    return out;
   };
-  const pick = async () => { const fs = await pickFiles('.svg,.ai,.eps,.png,.jpg,.jpeg,.tif,.tiff,.webp,image/*', { multiple: true }); if (fs.length) add(fs); };
-  const phSel = (value, set) => select([['', 'Elegir fase…'], ...phases()], value, { onchange: (e) => { set(e.target.value); s.refresh(); } });
+  // Mira un archivo una sola vez: fondo, fase, para qué prendas, medidas y miniatura (así al guardarlo no se abre de nuevo).
+  const inspect = async (r) => {
+    const e = extOf(r.f.name), src = e === 'svg' ? null : await decodeImage(r.f);
+    const thumb = await makeThumb(src ? null : r.f, { alpha: keepsAlpha(r.f.type, r.f.name), src });
+    const seen = await look(src || thumb);
+    if (!r.bgUser) r.bg = seen.bg;
+    if (src && seen.bg === 'sin') r.pre = { thumb, meas: (await measure(r.f, r.f.name, { src })).meas };
+    src?.close?.();
+    r.tone = seen.tone;
+    if (r.bg === 'sin' && !r.wear) { r.wear = proposeWear(r.f.name, seen.tone, r.pre?.meas.semi); r.wearAuto = !!r.wear; }
+    if (!r.phase && seen.bg === 'sin' && phases().some((x) => x[0] === seen.draw)) r.phase = seen.draw;
+    if (!r.phase && thumb) r.phase = await guessPhase(thumb, '');
+  };
+  const add = async (fs) => {
+    looking = looking || 'Abriendo los archivos…'; s.refresh();
+    await lookStored();
+    const fresh = [];
+    for (const f of await expand(fs)) {
+      if (rows.some((r) => r.f.name === f.name && r.f.size === f.size)) continue;
+      const m = matchWork(f.name), e = extOf(f.name), vector = VECTOR.test(e), says = saysCut(f.name);
+      const r = { f, ...m, ok: (vector || RASTER.test(e)) && !isPreview(f.name), why: isPreview(f.name) ? 'vista' : '', says, bg: says ? 'sin' : vector ? '' : 'con', wear: says ? wearByName(f.name) : '', phase: vector ? 'vector' : m.like?.phase || phaseByName(f.name.replace(/^[A-Z]+\d+/i, '')) || '' };
+      r.named = !!r.phase;
+      rows.push(r); fresh.push(r);
+    }
+    const todo = fresh.filter((r) => r.ok && !isThere(r) && !/^(tiff?|ai|eps)$/.test(extOf(r.f.name)));
+    let n = 0;
+    for (const r of todo) {
+      looking = todo.length > 1 ? `Mirando los archivos: ${++n} de ${todo.length}` : 'Mirando el archivo…'; s.refresh();
+      // Un JPG siempre tiene fondo: solo se mira si falta su fase.
+      try { if (/^jpe?g$/.test(extOf(r.f.name))) { r.bg = 'con'; if (!r.phase) r.phase = await guessPhase(r.f, ''); } else await inspect(r); } catch (e) { console.warn('mirar', e); }
+    }
+    looking = ''; s.refresh();
+    // Las que están claras van solas a su diseño; solo se pregunta por las demás.
+    const go = auto ? fresh.filter((r) => rows.includes(r) && r.ok && !isThere(r) && isReady(r) && sure(r, r.f.name) && !(r.says && r.bg === 'con')) : [];
+    if (go.length) await run(go);
+  };
+  const feed = (fs) => { queue = queue.then(() => add(fs)).catch((e) => { looking = ''; toast('No se han podido mirar: ' + e.message, { ms: 7000 }); s.refresh(); }); };
+  const pick = async () => { const fs = await pickFiles('.svg,.ai,.eps,.png,.jpg,.jpeg,.tif,.tiff,.webp,.zip,image/*', { multiple: true }); if (fs.length) feed(fs); };
+  const sel = (first, list, value, set, label) => select([['', first], ...list], value, { 'aria-label': label, onchange: (e) => { set(e.target.value); s.refresh(); } });
+  const phSel = (value, set) => sel('Elegir fase…', phases(), value, set, 'Fase');
+  const putBg = (r, v) => { if (/^jpe?g$/.test(extOf(r.f.name))) return; r.bg = v; r.bgUser = true; if (v !== 'sin') r.wear = ''; else if (!r.wear) { r.wear = proposeWear(r.f.name, r.tone, r.pre?.meas.semi); r.wearAuto = !!r.wear; } };
+  const putWear = (r, v) => { if (r.bg === 'sin') { r.wear = v; r.wearAuto = false; } };
+  // Lo ya guardado, por si algo no es lo que parecía: se corrige aquí mismo.
+  const doneBlock = () => {
+    const l = sent.map((x) => ({ ...x, f: st.getFile(x.ids[x.ids.length - 1]) })).filter((x) => x.f && !x.f.trashed), ws = new Set(l.map((x) => x.f.workId));
+    if (!l.length) return null;
+    const all = (x, patch) => { x.ids.forEach((id) => st.updateFile(id, patch)); s.refresh(); };
+    return [h('h3', { style: 'margin-top:0' }, `${plural(l.length, 'archivo guardado', 'archivos guardados')} en ${ws.size === 1 ? 'su diseño' : plural(ws.size, 'diseño', 'diseños')}`),
+      l.map((x) => { const w = st.getWork(x.f.workId), cut = bgOf(x.f) === 'sin'; return h('div', { class: 'phup phdone' }, h('button', { class: 'pth' + alphaCls(x.f), 'aria-label': `Ver ${x.f.orig}`, onclick: () => (x.f.kind === 'photo' ? openPhoto : openFile)(x.f.id, { onChange: () => s.refresh() }) }, h('span', { class: 'ph' }, icon('image')), thumbImg(x.f)),
+        h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, `${w.code || ''} · ${st.workTitle(w)}`), h('div', { class: 'row-sub' }, [x.f.orig, canAlpha(x.f) ? (cut ? 'sin fondo' : 'con fondo') : ''].filter(Boolean).join(' · ')),
+          h('div', { class: 'phopts' }, usesPhases(w) ? phSel(x.f.phase || '', (v) => all(x, { phase: v, phaseBy: 'user' })) : null, cut ? sel('¿Para qué prendas?', wears(), x.f.wear || '', (v) => all(x, { wear: v, wearBy: 'user' }), 'Para qué prendas') : null,
+            h('button', { class: 'btn small', onclick: () => pickWork('¿De qué diseño es?', (id) => all(x, { workId: id }), { photos: true }) }, 'Cambiar diseño')))); }),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn small', onclick: () => { const n = l.length; l.forEach((x) => x.ids.forEach((id) => st.trashFile(id))); sent.length = 0; s.refresh(); nav.rerender?.(); toast(`${plural(n, 'archivo quitado', 'archivos quitados')}`, { action: 'Rehacer', onAction: () => { l.forEach((x) => { x.ids.forEach((id) => st.restoreFile(id)); sent.push({ ids: x.ids }); }); s.refresh(); nav.rerender?.(); } }); } }, 'Deshacer'), rows.length ? null : h('button', { class: 'btn small primary', onclick: () => s.close() }, icon('check'), 'Listo'))];
+  };
   const s = openSheet('Subir archivos, cada uno a su diseño', () => {
     if (busy) return h('p', {}, busy);
-    const good = rows.filter((r) => r.ok && r.workId), lost = rows.filter((r) => r.ok && !r.workId), bad = rows.filter((r) => !r.ok), ready = good.filter((r) => r.phase);
+    const fine = rows.filter((r) => r.ok), dup = fine.filter((r) => isThere(r) && !r.again), use = fine.filter((r) => !dup.includes(r));
+    const good = use.filter((r) => r.workId), lost = use.filter((r) => !r.workId), bad = rows.filter((r) => !r.ok && !r.why), views = rows.filter((r) => r.why), ready = good.filter(isReady), cut = use.filter((r) => r.bg === 'sin');
     const line = (r) => {
-      const w = st.getWork(r.workId), same = w && r.phase ? imagesOf(w.id).filter((x) => x.phase === r.phase) : [], joins = !VECTOR.test(extOf(r.f.name)) && same.some((x) => x.photo && !x.file);
+      const e = extOf(r.f.name), w = st.getWork(r.workId), isCut = r.bg === 'sin', same = w && r.phase ? imagesOf(w.id).filter((x) => x.phase === r.phase && (x.bg === 'sin') === isCut) : [], joins = !isCut && !VECTOR.test(e) && same.some((x) => x.photo && !x.file);
       return h('div', { class: 'phup' }, h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, w ? `${w.code || ''} · ${st.workTitle(w)}` : r.f.name),
-        h('div', { class: 'row-sub' }, [w ? r.f.name : '', fmtSize(r.f.size), joins ? 'se une a la foto reducida que ya está' : same.length ? 'ya tiene, se añade otra' : '', r.how === 'old' ? 'por su código anterior' : r.how === 'name' ? 'se llama como una que ya está' : ''].filter(Boolean).join(' · ')),
-        h('div', { class: 'phopts' }, phSel(r.phase, (v) => { r.phase = v; }), h('button', { class: 'btn small', onclick: () => pickWork('¿De qué diseño es?', (id) => { r.workId = id; r.how = ''; s.refresh(); }, { photos: true }) }, w ? 'Cambiar' : 'Elegir diseño'),
+        h('div', { class: 'row-sub' }, [w ? r.f.name : '', fmtSize(r.f.size), joins ? 'se une a la foto reducida que ya está' : same.length ? (isCut ? 'ya tiene sin fondo, se añade otra' : 'ya tiene, se añade otra') : '', r.how === 'old' ? 'por su código anterior' : r.how === 'name' ? 'se llama como una que ya está' : r.how === 'title' ? 'por el nombre del diseño' : ''].filter(Boolean).join(' · ')),
+        r.says && r.bg === 'con' && !r.bgUser ? h('div', { class: 'note-box', style: 'margin:6px 0 0' }, 'El nombre dice «sin fondo», pero la imagen lo tiene. Quizá se guardó en JPG o con el fondo blanco.') : null,
+        h('div', { class: 'phopts' }, w && !needs(r) ? null : phSel(r.phase, (v) => { r.phase = v; r.named = true; }),
+          /^jpe?g$/.test(e) ? null : sel('Fondo…', BG, r.bg, (v) => putBg(r, v), 'Fondo'),
+          isCut ? sel('¿Para qué prendas?', wears(), r.wear, (v) => putWear(r, v), 'Para qué prendas') : null,
+          h('button', { class: 'btn small', onclick: () => pickWork('¿De qué diseño es?', (id) => { r.workId = id; r.how = ''; s.refresh(); }, { photos: true }) }, w ? 'Cambiar diseño' : 'Elegir diseño'),
+          !w && titleFrom(r.f.name) ? h('button', { class: 'btn small', onclick: () => { const t = titleFrom(r.f.name), n = st.createWork({ name: t, type: phaseTypes()[0] || 'ilustracion' }); rows.forEach((x) => { if (!x.workId && titleFrom(x.f.name) === t) { x.workId = n.id; x.how = ''; } }); s.refresh(); toast(`Diseño creado: ${n.code || ''} ${t}`); } }, icon('plus'), `Crear «${titleFrom(r.f.name)}»`) : null,
           h('button', { class: 'icon-btn', 'aria-label': `Quitar ${r.f.name}`, onclick: () => { rows = rows.filter((x) => x !== r); s.refresh(); } }, icon('x')))));
     };
     return [
-      h('p', { class: 'muted', style: 'margin-top:0' }, 'Suelta aquí todos los archivos juntos. Cada uno va a su diseño por el código del nombre (D014_linea.svg) o por llamarse igual que una imagen que ya esté. Lo que ya hay no se toca.'),
-      h('button', { class: 'btn block' + (rows.length ? '' : ' primary'), onclick: pick }, icon('plus'), rows.length ? 'Añadir más' : 'Elegir archivos'),
-      rows.length > 1 ? field('Fase de todos', phSel('', (v) => { if (v) rows.forEach((r) => { r.phase = v; }); })) : null,
+      looking ? null : flatNote(() => s.refresh()),
+      sent.length ? (use.length ? null : doneBlock()) : h('p', { class: 'muted', style: 'margin-top:0' }, 'Suelta aquí todos los archivos juntos, o el ZIP que los lleva. Cada uno va a su diseño por el código del nombre (D014_linea.svg) o por el nombre del diseño. La app mira qué fase es y si tienen fondo. Lo que ya hay no se toca.'),
+      h('button', { class: 'btn block' + (rows.length || sent.length ? '' : ' primary'), onclick: pick }, icon('plus'), rows.length || sent.length ? 'Añadir más' : 'Elegir archivos'),
+      looking ? h('p', { class: 'muted', role: 'status' }, looking) : null,
+      use.length > 1 ? h('div', { class: 'grid2' }, field('Fase de todos', phSel('', (v) => { if (v) use.forEach((r) => { r.phase = v; r.named = true; }); })),
+        cut.length > 1 ? field(`Prendas de los ${cut.length} sin fondo`, sel('Elegir…', wears(), '', (v) => { if (v) cut.forEach((r) => putWear(r, v)); }, 'Prendas de todos')) : null) : null,
       lost.length ? [h('h3', {}, `No reconocidos (${lost.length})`), lost.map(line)] : null,
-      good.length ? [h('h3', {}, `Listos para subir (${ready.length})`), good.map(line)] : null,
+      good.length ? [h('h3', {}, auto && !looking ? `Por confirmar (${good.length})` : `Listos para subir (${ready.length})`), good.map(line)] : null,
+      sent.length && use.length ? doneBlock() : null,
+      dup.length ? h('p', { class: 'hint' }, `${dup.length === 1 ? 'Ya está subido y no se repite' : `Ya están subidos y no se repiten (${dup.length})`}: ${dup.map((r) => r.f.name).join(', ')}. `, h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => { dup.forEach((r) => { r.again = true; }); s.refresh(); } }, 'Subir igualmente')) : null,
+      views.length ? h('p', { class: 'hint' }, `Son vistas de comprobación y se quedan fuera: ${views.map((r) => r.f.name).join(', ')}. `, h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => { views.forEach((r) => { r.ok = true; r.why = ''; }); s.refresh(); } }, 'Subir igualmente')) : null,
       bad.length ? h('p', { class: 'hint' }, `No son imágenes y se quedan fuera: ${bad.map((r) => r.f.name).join(', ')}`) : null,
-      rows.length ? h('button', { class: 'btn block primary', style: 'position:sticky;bottom:0', disabled: !ready.length, onclick: () => run(ready) }, `Subir ${plural(ready.length, 'archivo', 'archivos')}`) : null,
+      ready.length || looking ? h('button', { class: 'btn block primary', style: 'position:sticky;bottom:0', disabled: !ready.length || !!looking, onclick: () => run(ready) }, looking ? 'Un momento…' : `Subir ${plural(ready.length, 'archivo', 'archivos')}`) : null,
     ];
-  }, { cls: 'wide' });
+  }, { cls: 'wide', onClose: () => { over = true; } });
+  // Si se cierra mientras guarda, sigue hasta terminar.
+  const refresh = s.refresh;
+  s.refresh = (...a) => { if (!over) refresh(...a); };
   const panel = s.body.parentElement;
   panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('drop-on'); });
   panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('drop-on'); });
-  panel.addEventListener('drop', (e) => { e.preventDefault(); panel.classList.remove('drop-on'); if (e.dataTransfer?.files?.length) add([...e.dataTransfer.files]); });
-  if (files) add(files);
+  panel.addEventListener('drop', (e) => { e.preventDefault(); panel.classList.remove('drop-on'); if (e.dataTransfer?.files?.length) feed([...e.dataTransfer.files]); });
+  if (files) feed(files);
   async function run(list) {
     const done = [], fail = [];
     for (const [i, r] of list.entries()) {
       busy = `Guardando ${i + 1} de ${list.length}…`; s.refresh();
       try {
-        const vector = VECTOR.test(extOf(r.f.name)), type = st.getType(st.getWork(r.workId)?.type), more = { phase: r.phase, phaseBy: 'user' };
+        const vector = VECTOR.test(extOf(r.f.name)), type = st.getType(st.getWork(r.workId)?.type), more = { phase: r.phase, phaseBy: r.named ? 'user' : 'auto' };
+        if (!needs(r)) {
+          // Cerámica, vidrio…: no llevan fases. Un JPG es una foto; lo demás, un archivo.
+          const ids = /^(jpe?g|webp)$/.test(extOf(r.f.name)) && r.bg !== 'sin' ? await addPhotos([r.f], { workId: r.workId, ids: true }) : await addAttachments([r.f], { workId: r.workId, pre: r.pre || null });
+          if (!ids.length) throw new Error('no se ha podido leer');
+          sent.push({ ids }); done.push(r); continue;
+        }
+        const ids = [];
+        if (r.bg && !/^jpe?g$/.test(extOf(r.f.name))) Object.assign(more, { bg: r.bg, bgBy: r.bgUser ? 'user' : 'auto' });
+        if (r.bg === 'sin' && r.wear) Object.assign(more, { wear: r.wear, wearBy: r.wearAuto ? 'auto' : 'user' });
+        if (r.bg === 'sin' && !vector) {
+          // Sin fondo: entero y tal cual. No es el original de ninguna foto, y pasarlo a JPG le pondría fondo.
+          sent.push({ ids: await addAttachments([r.f], { workId: r.workId, role: 'archivo', pre: r.pre || null, more }) });
+          done.push(r); continue;
+        }
         // El original de una imagen que solo estaba reducida se une a su foto; si no había ninguna, se crea la foto.
         const twin = vector ? null : imagesOf(r.workId).find((x) => x.photo && !x.file && x.phase === r.phase);
         if (twin) more.photoId = twin.photo.id;
-        else if (!vector) { const [id] = await addPhotos([r.f], { workId: r.workId, phase: r.phase, ids: true }); if (id) more.photoId = id; }
-        await addAttachments([r.f], { workId: r.workId, role: vector ? ((type?.fileRoles || []).includes('vector') ? 'vector' : 'archivo') : 'escaneo', more });
-        done.push(r);
+        else if (!vector) { const [id] = await addPhotos([r.f], { workId: r.workId, phase: r.phase, ids: true }); if (id) { more.photoId = id; ids.push(id); st.updateFile(id, { phaseBy: more.phaseBy }); } }
+        ids.push(...await addAttachments([r.f], { workId: r.workId, role: vector ? ((type?.fileRoles || []).includes('vector') ? 'vector' : 'archivo') : 'escaneo', more }));
+        sent.push({ ids }); done.push(r);
       } catch (e) { console.warn(e); fail.push(r); }
     }
     busy = ''; rows = rows.filter((r) => !done.includes(r));
-    const vec = [...new Set(done.filter((r) => r.phase === 'vector').map((r) => r.workId))];
+    const vec = [...new Set(done.filter((r) => r.phase === 'vector').map((r) => r.workId))], nCut = done.filter((r) => r.bg === 'sin').length;
     nav.rerender?.();
     if (fail.length) toast(`No se han podido guardar ${fail.length}: ${fail.map((r) => r.f.name).join(', ')}`, { ms: 9000 });
-    if (!rows.length) s.close(); else s.refresh();
+    if (!auto && !rows.some((r) => r.ok && !isThere(r))) s.close(); else s.refresh();
     if (vec.length) offerColouring(vec, done.length);
-    else if (done.length) toast(`${plural(done.length, 'archivo añadido a su diseño', 'archivos añadidos a sus diseños')}`, { ms: 6000 });
+    else if (done.length && (!auto || over)) toast(`${plural(done.length, 'archivo añadido a su diseño', 'archivos añadidos a sus diseños')}${nCut ? `, ${nCut === done.length ? '' : nCut + ' '}sin fondo` : ''}`, { ms: 6000 });
   }
 }
 function offerColouring(ids, n) {
@@ -354,6 +488,7 @@ export function phasesPage() {
     h('p', { class: 'hint' }, 'La app reconoce sola las de fábrica. Las que añadáis las propone cuando el nombre del archivo las lleva: «casa_boceto.png» va a «Boceto».'),
     field('Tipos de obra que las usan', chips(st.types().map((t) => [t.id, `${t.icon || ''} ${t.short || t.name}`.trim()]), phaseTypes(), (v) => st.putSettings({ phaseTypes: v }), { multi: true })),
     toggle('Guardar también el original de los dibujos', S.phaseKeep !== false, 'Las fotos se reducen al subirlas. Con esto, un lápiz, una línea o una acuarela conservan además su archivo a tamaño completo', (on) => st.putSettings({ phaseKeep: on })),
+    toggle('Guardar solas las que se reconocen', S.phaseAuto !== false, 'Al soltar archivos en la app, los que llevan el código o el nombre de su diseño se guardan sin preguntar. Siempre se pueden deshacer', (on) => st.putSettings({ phaseAuto: on })),
     field('Partir el ZIP cada', select([[200, '200 MB'], [500, '500 MB (recomendado)'], [1000, '1 GB'], [2000, '2 GB']], S.phaseZip || 500, { onchange: (e) => st.putSettings({ phaseZip: +e.target.value }) }), 'Al descargar una fase con muchos escaneos'),
     h('button', { class: 'btn small', onclick: openPhases }, icon('images'), 'Clasificar, descargar y subir'),
   ];

@@ -4,6 +4,7 @@
 import * as st from './store.js';
 import { decodeImage } from './media.js';
 import { readTiff } from './tiff.js';
+import { cmAt } from './scale.js';
 
 export const CHECK_DEFAULTS = {
   mode: 'always',     // always: al subir · manual: solo con el botón · off: nunca
@@ -35,10 +36,12 @@ function targetOf(f, type) {
   const v = st.getVariant(f.variantId);
   return (v && sups.find((s) => s.code === v.support)) || (v ? null : sups[0]) || null;
 }
+// Un dibujo sin fondo que no está asignado a un tamaño concreto: se dice hasta qué medida imprime, sin exigirle ninguna.
+const isPlainCut = (f) => f.bg === 'sin' && (!f.role || f.role === 'archivo');
 // Qué clase de comprobación le toca: 'print' (archivo de impresión), 'scan' (escaneo) o ninguna.
 export function kindOf(f, type) {
   if (f.kind !== 'file' || !RASTER.test(extOf(f))) return null;
-  if ((type?.printRoles || []).includes(f.role)) return 'print';
+  if ((type?.printRoles || []).includes(f.role) || (type?.printRoles?.length && isPlainCut(f))) return 'print';
   if ((type?.scanRoles || []).includes(f.role)) return 'scan';
   return null;
 }
@@ -126,7 +129,7 @@ function sample(src, w, h, max = 1000) {
 
 // Devuelve las medidas del archivo y, si se ha podido leer la imagen, un lienzo reducido para hacer la miniatura.
 // maxSide: tamaño de la versión reducida que se devuelve en «canvas» (solo TIFF).
-export async function measure(blob, name, { maxSide = 1000 } = {}) {
+export async function measure(blob, name, { maxSide = 1000, src = null } = {}) {
   const ext = String(name || '').split('.').pop().toLowerCase();
   const m = { at: Date.now(), fmt: ext === 'tif' ? 'tiff' : ext === 'jpg' ? 'jpeg' : ext, w: 0, h: 0, ppp: null, profile: '', alphaCh: false, px: false };
   let canvas = null;
@@ -142,11 +145,11 @@ export async function measure(blob, name, { maxSide = 1000 } = {}) {
     return { meas: m, canvas };
   }
   if (m.fmt === 'png') Object.assign(m, await pngMeta(blob));
-  const bmp = await decodeImage(blob);
+  const bmp = src || await decodeImage(blob);
   m.w = bmp.width || bmp.naturalWidth;
   m.h = bmp.height || bmp.naturalHeight;
   Object.assign(m, alphaStats(sample(bmp, m.w, m.h)), { px: true });
-  bmp.close?.();
+  if (!src) bmp.close?.();
   return { meas: m, canvas };
 }
 
@@ -171,8 +174,9 @@ export function evaluate(f, w) {
       else items.push({ level: 'warn', text: `Escaneado a ${nf(m.ppp)} ppp: el mínimo es ${nf(c.scanPpp)} (1.200 si el original es menor que A5).` });
     } else if (dims) items.push({ level: 'info', text: dims + (m.ppp ? ` · ${nf(m.ppp)} ppp` : '') });
   } else {
-    const t = targetOf(f, type);
-    if (c.size && t?.size && m.w && m.h) {
+    const plain = isPlainCut(f) && !f.variantId, t = plain ? { garment: true, name: 'prenda' } : targetOf(f, type);
+    if (plain && dims) items.push({ level: 'info', text: `${dims}: a 300 ppp imprime hasta ${cmAt(m.w)} × ${cmAt(m.h)} cm.` });
+    else if (c.size && t?.size && m.w && m.h) {
       const [a, b] = [Math.max(...t.size), Math.min(...t.size)];
       const good = Math.max(m.w, m.h) >= a && Math.min(m.w, m.h) >= b;
       items.push({ level: good ? 'ok' : 'warn', text: good ? `${dims}: suficiente para ${t.name.toLowerCase()}` : `${dims}: pequeño para ${t.name.toLowerCase()} (mínimo ${nf(b)} × ${nf(a)} px). Ampliarlo emborrona: mejor rehacerlo a más tamaño.` });
@@ -189,7 +193,7 @@ export function evaluate(f, w) {
     if (c.semi && m.px && t?.garment && m.fmt !== 'jpeg') {
       const txt = `${String(m.semi).replace('.', ',')} % de lo dibujado es semitransparente`;
       if (m.semi <= c.semiMax) items.push({ level: 'ok', text: `${txt}: bien` });
-      else if (f.role === 'clara') items.push({ level: 'info', text: `${txt}. En prenda clara no importa; en oscura se imprimiría mal.` });
+      else if ((f.role === 'clara' || f.wear === 'claras')) items.push({ level: 'info', text: `${txt}. En prenda clara no importa; en oscura se imprimiría mal.` });
       else items.push({ level: 'warn', text: `${txt} (bordes difuminados): en prenda oscura se imprime mal. Mejor en prenda clara o encerrado en una forma.` });
     }
   }

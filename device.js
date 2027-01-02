@@ -11,7 +11,7 @@ export const DEFAULTS = {
   view: 'cards',              // cards | table (la tabla solo en pantalla ancha)
   sort: 'recent',             // recent | code | name
   typeTab: '',                // tipo elegido en las pestañas de arriba ('' = todos)
-  filters: { mine: false, author: '', state: '', dest: '', sell: '', theme: '', collection: '', tag: '', prod: '', pub: '' },
+  filters: { mine: false, author: '', state: '', dest: '', sell: '', theme: '', collection: '', tag: '', prod: '', pub: '', bg: '' },
   lastType: 'ilustracion',    // tipo marcado por defecto en el alta rápida
   lastOrigin: 'Digital',
   open: { productos: true, general: true, tipo: false, fotos: true, archivos: false, calle: true, textos: false, notas: false, p_datos: true, p_var: true, p_fotos: true, p_precio: true, p_muestras: true, p_venta: false, p_stock: true, p_mas: false },

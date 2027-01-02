@@ -5,12 +5,13 @@ import { blobSet, blobGet } from './db.js';
 import { preparePhoto, isTiff, makeThumb, keepsAlpha, fmtSize } from './media.js';
 import { cfg, kindOf, measure, evaluate, printSupports } from './checks.js';
 import { guessRole, PHOTO_TAGS } from './types.js';
-import { fitSize, reduceScan, cmAt, PPP } from './scale.js';
+import { fitSize, pppSize, reduceScan, cmAt, PPP, MID } from './scale.js';
 import { valueOptions } from './variants.js';
-import { afterPhoto, phases, usesPhases } from './phases.js';
+import { afterPhoto, phases, usesPhases, phaseByName } from './phases.js';
+import { canAlpha, bgOf, look, isCut, mini, MINI_FROM, proposeWear, setBg, wears, BG } from './fondo.js';
 import { h, icon, badge, field, toast, download, select, setKids, openSheet } from './ui.js';
 
-const MIME = { svg: 'image/svg+xml', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', tif: 'image/tiff', tiff: 'image/tiff', stl: 'model/stl', webp: 'image/webp' };
+export const MIME = { svg: 'image/svg+xml', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', tif: 'image/tiff', tiff: 'image/tiff', stl: 'model/stl', webp: 'image/webp' };
 const extOf = (name) => String(name || '').split('.').pop().toLowerCase();
 // Lo que se suelta o se elige sin más: JPG, HEIC y WEBP son fotos; el resto (PNG, SVG, PDF, TIFF, STL…) son archivos.
 export const looksLikePhoto = (file) => /^(jpe?g|hei[cf]|webp)$/.test(extOf(file.name)) || /^image\/(jpeg|hei[cf]|webp)$/.test(file.type || '');
@@ -21,6 +22,8 @@ export async function addPhotos(files, { workId = null, inboxId = null, sampleId
   const made = [];
   for (const file of files) {
     try {
+      // Un dibujo sin fondo no se pasa a JPG: perdería la transparencia. Se guarda tal cual, como archivo.
+      if (workId && !phase && !variantId && !sampleId && usesPhases(st.getWork(workId)) && await isCut(file)) { await addAttachments([file], { workId }); ok++; toast('Viene sin fondo: se ha guardado entera, en «Sin fondo»'); continue; }
       if (isTiff(file) && file.size > 3e7) toast(`Preparando «${file.name}»…`);
       const p = await preparePhoto(file);
       const id = st.uid();
@@ -63,31 +66,40 @@ async function keepTiff(file, photo) {
 // Adjuntos: se guardan tal cual, a tamaño completo. Si es un archivo de impresión o un escaneo, se comprueba al subirlo.
 // role: qué es (si no, se adivina por el nombre). pre: { meas, thumb } ya calculados (el modo escaneos los trae hechos).
 export async function addAttachments(files, { workId, variantId = null, role = null, pre = null, more = null } = {}) {
-  const type = st.getType(st.getWork(workId)?.type);
+  const type = st.getType(st.getWork(workId)?.type), made = [];
   for (const file of files) {
     const id = st.uid();
     const mime = file.type || MIME[extOf(file.name)] || 'application/octet-stream';
     const rec = { id, kind: 'file', workId, variantId, role: role || guessRole(file.name, type), orig: file.name, mime, size: file.size, ...(more || {}) };
     await blobSet('p:' + id, file);
-    const wantCheck = cfg().mode === 'always' && !!kindOf(rec, type);
-    let thumb = null;
+    const wantCheck = () => cfg().mode === 'always' && !!kindOf(rec, type);
+    let thumb = null, meas = null;
     if (pre) {
       thumb = pre.thumb || (/^image\/(png|jpeg|webp)/.test(mime) ? await makeThumb(file, { alpha: keepsAlpha(mime, file.name) }) : null);
-      if (wantCheck && pre.meas) rec.meas = pre.meas;
+      meas = pre.meas;
     } else if (/^tiff?$/.test(extOf(file.name))) {
       // El navegador no sabe abrir TIFF: se lee con el lector propio (también sirve para la miniatura).
       try {
         const r = await measure(file, file.name);
         if (r.canvas) thumb = await makeThumb(null, { alpha: true, src: r.canvas });
-        if (wantCheck) rec.meas = r.meas;
+        meas = r.meas;
       } catch (e) { console.warn('tiff', e); }
     } else if (/^image\//.test(mime)) {
       thumb = await makeThumb(file, { alpha: keepsAlpha(mime, file.name) });
-      if (wantCheck) { try { rec.meas = (await measure(file, file.name)).meas; } catch (e) { console.warn('comprobación', e); } }
+    }
+    const seen = workId && thumb && canAlpha(rec) && !rec.bg ? await look(thumb).catch(() => null) : null;
+    if (seen) Object.assign(rec, { bg: seen.bg, bgBy: 'auto' });
+    if (wantCheck()) { try { meas = meas || (/^image\//.test(mime) && !pre ? (await measure(file, file.name)).meas : null); } catch (e) { console.warn('comprobación', e); } if (meas) rec.meas = meas; }
+    if (rec.bg === 'sin') {
+      if (seen && !rec.wear) { const wear = proposeWear(file.name, seen.tone, meas?.semi); if (wear) Object.assign(rec, { wear, wearBy: 'auto' }); }
+      if (!rec.phase && usesPhases(st.getWork(workId))) { const phase = phaseByName(file.name) || (phases().some((x) => x[0] === seen?.draw) ? seen.draw : ''); if (phase) Object.assign(rec, { phase, phaseBy: 'auto' }); }
+      if (thumb && file.size > MINI_FROM) { const u = await mini(thumb); if (u) rec.mini = u; }
     }
     if (thumb) await blobSet('t:' + id, thumb);
     st.addFile(rec);
+    made.push(id);
   }
+  return made;
 }
 
 // Mide un archivo ya guardado (el pendiente de subir o, si no, el de Drive) y guarda sus medidas.
@@ -174,7 +186,7 @@ export function scanBox() {
 }
 export const scanMB = () => +st.S.settings.scanMB || 20;
 const isRaster = (f) => /^(tiff?|png|jpe?g|webp)$/.test(extOf(f.orig || f.dname));
-export const scansOf = (workId) => { const t = st.getType(st.getWork(workId)?.type); return st.attachmentsOf(workId).filter((f) => isRaster(f) && ((t?.scanRoles || []).includes(f.role) || f.role === 'escaneo' || /^tiff?$/.test(extOf(f.orig || f.dname)))); };
+export const scansOf = (workId) => { const t = st.getType(st.getWork(workId)?.type); return st.attachmentsOf(workId).filter((f) => isRaster(f) && f.bg !== 'sin' && ((t?.scanRoles || []).includes(f.role) || f.role === 'escaneo' || /^tiff?$/.test(extOf(f.orig || f.dname)))); };
 // El escaneo del que sale una foto: el del mismo nombre, o el único que tenga la obra.
 export function scanFor(photo) {
   if (!photo.workId || photo.sampleId) return null;
@@ -201,7 +213,21 @@ export async function downloadReduced(f, say = () => {}) {
     toast(`Lista: ${nf(r.w)} × ${nf(r.h)} px, ${fmtSize(r.blob.size)}`);
   } catch (e) { noFile(e); } finally { say(null); }
 }
-// Los dos botones de un escaneo. Mientras trabaja, el botón enseña cómo va.
+// A 600 ppp: el tamaño del dibujo no cambia, solo la resolución. El tope de peso es para poder adjuntarlo en un chat.
+export const MID_MB = 30;
+export async function downloadMid(f, say = () => {}) {
+  try {
+    say('Descargando…');
+    const blob = await g.fileBlob(f);
+    if (!blob) return toast('Este archivo todavía no ha subido desde el otro aparato.');
+    const r = await reduceScan(blob, f.orig || f.dname, { ppp: MID, src: f.meas?.ppp || null, maxMB: MID_MB, onStep: (k) => say(`Preparando ${Math.round(k * 100)} %`) });
+    download(`${baseName(f)}_${r.w}x${r.h}_${r.ppp}ppp.jpg`, r.blob);
+    toast(`Lista: ${nf(r.w)} × ${nf(r.h)} px, ${fmtSize(r.blob.size)}${r.guessed ? '. El archivo no dice su resolución: se ha tomado como 1.200 ppp' : ''}`, { ms: r.guessed ? 8000 : 3800 });
+  } catch (e) { noFile(e); } finally { say(null); }
+}
+// Con menos de 600 ppp de origen no hay nada que bajar.
+const midOf = (f) => { const m = f.meas?.w ? f.meas : null; return f.meas?.ppp && f.meas.ppp <= MID ? null : { z: m && pppSize(m.w, m.h, m.ppp) }; };
+// Los botones de un escaneo. Mientras trabaja, el botón enseña cómo va.
 export function scanButtons(f, cls = 'btn small') {
   const make = (ic, label, sub, run) => {
     const t = h('span', {}, label), b = h('button', { class: cls, type: 'button', title: sub, onclick: async () => {
@@ -212,16 +238,18 @@ export function scanButtons(f, cls = 'btn small') {
     return b;
   };
   const m = f.meas?.w ? f.meas : null, z = m ? fitSize(m.w, m.h, scanBox()) : null;
+  const mid = midOf(f);
   const box = h('div', { class: 'btn-row scanbtns' },
     make('download', `Tamaño real${f.size ? ' · ' + fmtSize(f.size) : ''}`, 'El archivo original, tal cual', downloadFull),
+    mid ? make('image', mid.z ? `${MID} ppp · ${nf(mid.z.w)} × ${nf(mid.z.h)}` : `${MID} ppp`, `JPG a ${MID} ppp, al tamaño del original`, downloadMid) : null,
     make('image', z ? `Recomendado · ${nf(z.w)} × ${nf(z.h)}` : 'Tamaño recomendado', `JPG a ${PPP} ppp, para webs y editores`, downloadReduced));
   return box;
 }
 export function scanHint(f) {
   const m = f.meas?.w ? f.meas : null;
   if (!m) return `Recomendado: un JPG a ${PPP} ppp que abre cualquier web o editor.`;
-  const z = fitSize(m.w, m.h, scanBox());
-  return `Recomendado: un JPG que imprime a ${PPP} ppp hasta ${cmAt(z.w)} × ${cmAt(z.h)} cm${z.k < 1 ? '' : ' (el escaneo no da para más: no se amplía)'}.`;
+  const z = fitSize(m.w, m.h, scanBox()), cm = (px) => Math.round((px / m.ppp) * 25.4) / 10;
+  return `Recomendado: un JPG que imprime a ${PPP} ppp hasta ${cmAt(z.w)} × ${cmAt(z.h)} cm${z.k < 1 ? '' : ' (el escaneo no da para más: no se amplía)'}.${midOf(f) ? ` ${MID} ppp: un JPG con el dibujo a su tamaño real${m.ppp ? `, ${nf(cm(m.w))} × ${nf(cm(m.h))} cm` : ''}.` : ''}`;
 }
 
 // Abre un adjunto: lo pendiente de subir o lo descargado de Drive.
@@ -252,7 +280,7 @@ export function checkBadge(f, w) {
 
 export function openFile(id, { onChange } = {}) {
   let dark = GARMENTS[0][0];
-  let busy = false;
+  let busy = false, full = false;
   const check = async () => {
     busy = true; s.refresh();
     try { await runCheck(id); } catch (e) { toast(navigator.onLine ? 'No se ha podido comprobar: ' + e.message : 'Sin conexión: el archivo está en Drive.'); }
@@ -270,9 +298,11 @@ export function openFile(id, { onChange } = {}) {
     const isImg = /^image\//.test(f.mime || '');
     const tile = (color, label) => {
       const img = h('img', { alt: '' });
-      g.thumbURL(f).then((u) => { if (u) img.src = u; });
+      g.thumbURL(f, { full }).then((u) => { if (u) img.src = u; });
       return h('div', { class: 'pv', style: `background:${color}` }, img, label ? h('span', { class: 'pvl' }, label) : null);
     };
+    if (f.mini && !full) blobGet('t:' + id).then((b) => { if (!b) small.hidden = false; });
+    const small = h('button', { class: 'linkbtn', hidden: true, onclick: () => { full = true; s.refresh(); } }, `Verla con más detalle (${fmtSize(f.size)})`);
     const two = isImg && c.previews && keepsAlpha(f.mime, f.orig);
     const roles = [...new Set([...(type?.fileRoles || []), 'archivo', f.role || 'archivo'])];
     const vars = w ? st.variantsOf(w.id) : [];
@@ -288,11 +318,15 @@ export function openFile(id, { onChange } = {}) {
         ? [h('div', { class: 'pvs' }, tile('#ffffff', 'Sobre claro'), tile(dark, 'Sobre oscuro')),
           h('div', { class: 'swatches', style: 'margin:8px 0 12px' }, GARMENTS.map(([col, name]) => h('button', { class: 'swatch' + (dark === col ? ' on' : ''), style: `background:${col}`, title: name, 'aria-label': name, onclick: () => { dark = col; s.refresh(); } })))]
         : h('div', { class: 'pvs one' }, tile('var(--line)'))) : null,
+      f.mini ? small : null,
       h('p', { class: 'muted' }, [fmtSize(f.size), m?.w ? `${m.w.toLocaleString('es-ES')} × ${m.h.toLocaleString('es-ES')} px` : '', m?.ppp ? `${m.ppp} ppp` : '', f.driveId ? 'en Drive' : 'pendiente de subir'].filter(Boolean).join(' · ')),
       h('div', { class: vars.length ? 'grid2' : '' },
         field('Qué es', select(roles.map((r) => [r, r]), f.role || 'archivo', { onchange: (e) => upd({ role: e.target.value }) })),
         vars.length ? field('Es para', select([['', 'Toda la obra'], ...vars.map((v) => [v.id, `${v.code} · ${v.supportName}`])], f.variantId || '', { onchange: (e) => upd({ variantId: e.target.value || null }) })) : null),
       usesPhases(w) && /^(tiff?|png|jpe?g|webp|svg|ai|eps)$/.test(extOf(f.orig || f.dname)) ? field('Fase', select([['', 'Sin fase'], ...phases()], f.phase || '', { onchange: (e) => upd({ phase: e.target.value, phaseBy: 'user' }) })) : null,
+      w && canAlpha(f) ? h('div', { class: bgOf(f) === 'sin' ? 'grid2' : '' },
+        field('Fondo', select([...(f.bg ? [] : [['', 'Sin mirar']]), ...BG], f.bg || '', { onchange: (e) => { setBg(f, e.target.value); upd({}); } })),
+        bgOf(f) === 'sin' ? field('Para qué prendas', select([['', 'Sin decidir'], ...wears()], f.wear || '', { onchange: (e) => upd({ wear: e.target.value, wearBy: 'user' }) }), f.wear && f.wearBy === 'auto' ? 'Propuesto por la app' : null) : null) : null,
       ev ? h('div', { class: 'card', style: 'padding-top:10px' },
         ev.status === 'pending'
           ? h('p', { class: 'muted' }, busy ? 'Comprobando…' : 'Sin comprobar todavía.')

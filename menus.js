@@ -9,6 +9,7 @@ export const MENUS = [
   m('sell', 'Tienda o personal', 'Obras', T.SELL, ['si', 'quiza', 'no'], 'Solo las de «Para la tienda» van a la web. Las personales no salen en la vista normal.'),
   m('dests', 'Destino', 'Obras', T.DESTS, ['', 'vendida', 'descartada'], 'Una obra con destino ya no se ofrece en la tienda.'),
   m('phases', 'Fases de las imágenes', 'Obras', T.PHASES, ['lapiz', 'linea', 'acuarela', 'fachada', 'lugar', 'vector'], 'En qué punto está cada imagen de un diseño. La app reconoce sola las de fábrica; las que añadáis, cuando el nombre del archivo las lleva.'),
+  m('wears', 'Para qué prendas', 'Obras', T.WEARS, ['claras', 'oscuras', 'todas'], 'De las imágenes sin fondo. La app propone una de las tres de fábrica según el dibujo; las que añadáis, cuando el nombre del archivo las lleva.'),
   m('photoTags', 'Etiquetas de las fotos', 'Obras', T.PHOTO_TAGS, ['', 'proceso', 'contraluz'], 'Las fotos de proceso no van a la web.'),
   m('variantStates', 'Estado del producto', 'Productos y venta', T.VARIANT_STATES, ['Borrador', 'Muestra pedida', 'Aprobada', 'Publicada', 'Pausada', 'Retirada'], 'Los que están en pausa y los retirados no se envían a la tienda.'),
   m('axes', 'En qué cambian los productos', 'Productos y venta', T.AXES, ['color', 'talla', 'tamano'], 'Color, talla, tamaño… Qué opciones se ofrecen en cada producto se cambia en Ajustes › Productos.'),

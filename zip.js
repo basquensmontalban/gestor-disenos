@@ -56,3 +56,26 @@ export class ZipWriter {
     return new Blob([...this.parts, ...this.central, end.buffer], { type: 'application/zip' });
   }
 }
+
+// Lee un ZIP (sin comprimir o con «deflate») y devuelve sus archivos. Las carpetas y lo oculto se saltan.
+export async function readZip(blob, types = {}) {
+  const u8 = async (a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer());
+  const from = Math.max(0, blob.size - 65557), tail = await u8(from, blob.size);
+  let e = tail.length - 22;
+  while (e >= 0 && !(tail[e] === 0x50 && tail[e + 1] === 0x4b && tail[e + 2] === 5 && tail[e + 3] === 6)) e--;
+  if (e < 0) throw new Error('no es un ZIP o está incompleto');
+  const T = new DataView(tail.buffer), n = T.getUint16(e + 10, true), at = T.getUint32(e + 16, true);
+  if (at === 0xffffffff) throw new Error('es demasiado grande: descomprímelo y suelta los archivos');
+  const dir = await u8(at, at + T.getUint32(e + 12, true)), D = new DataView(dir.buffer), out = [];
+  for (let i = 0, p = 0; i < n; i++) {
+    const how = D.getUint16(p + 10, true), size = D.getUint32(p + 20, true), nl = D.getUint16(p + 28, true), pos = D.getUint32(p + 42, true);
+    const path = new TextDecoder().decode(dir.subarray(p + 46, p + 46 + nl)), name = path.split('/').pop();
+    p += 46 + nl + D.getUint16(p + 30, true) + D.getUint16(p + 32, true);
+    if (!name || name.startsWith('.') || path.startsWith('__MACOSX')) continue;
+    const L = new DataView((await u8(pos, pos + 30)).buffer), start = pos + 30 + L.getUint16(26, true) + L.getUint16(28, true), raw = blob.slice(start, start + size);
+    if (how !== 0 && how !== 8) throw new Error('usa una compresión que la app no lee: descomprímelo y suelta los archivos');
+    const type = types[name.split('.').pop().toLowerCase()] || '';
+    out.push(new File([how === 8 ? await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : raw], name, { type }));
+  }
+  return out;
+}

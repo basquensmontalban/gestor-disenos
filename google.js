@@ -1,5 +1,6 @@
 // Conexión con Google: inicio de sesión y Drive (datos, fotos, adjuntos y carpetas por obra).
 import { CONFIG } from './config.js';
+import { cutSlug } from './fondo.js';
 import * as st from './store.js';
 import { blobGet, blobSet, blobDel } from './db.js';
 import { runBackups, backupDue } from './backup.js';
@@ -266,7 +267,7 @@ function driveName(f, w) {
   if (f.kind === 'photo' && st.getVariant(f.variantId)) { const v = st.getVariant(f.variantId); return free((n) => [v.code, slug(w.name), slug(st.optValue(v, f.val)?.x.name || ''), 'foto', two(n)].filter(Boolean).join('_') + '.jpg'); }
   if (f.kind === 'photo') return free((n) => [w.code, slug(w.name), 'foto', two(n)].filter(Boolean).join('_') + '.jpg');
   const code = st.getVariant(f.variantId)?.code || w.code;
-  const role = slug(f.role || 'archivo') || 'archivo';
+  const role = cutSlug(f) || slug(f.role || 'archivo') || 'archivo';
   return free((n) => [code, slug(w.name), role, 'v' + two(n)].filter(Boolean).join('_') + '.' + ext(f.orig, 'bin'));
 }
 
@@ -275,7 +276,7 @@ function staleName(f, w) {
   const parts = String(f.dname || '').replace(/\.[a-z0-9]+$/i, '').split('_');
   if (parts.length < 3 || !/^v\d+$/.test(parts[parts.length - 1])) return false;
   const code = st.getVariant(f.variantId)?.code || w.code;
-  return parts[0] !== code || parts[parts.length - 2] !== (slug(f.role || 'archivo') || 'archivo');
+  return parts[0] !== code || parts[parts.length - 2] !== (cutSlug(f) || slug(f.role || 'archivo') || 'archivo');
 }
 
 // Crea, renombra o mueve las carpetas de las obras; sube lo pendiente; recoloca lo que ha cambiado de obra.
@@ -391,10 +392,12 @@ export async function pendingUploads() {
 // Miniatura: la guardada en el aparato o, si falta, hecha a partir de la foto de Drive.
 const urlCache = new Map();
 export const thumbCached = (id) => urlCache.get(id) || null;
-export async function thumbURL(f) {
+// full: aunque haya que bajar el archivo entero. Si no, de los grandes vale la miniatura pequeña que viaja con los datos.
+export async function thumbURL(f, { full = false } = {}) {
   if (!f) return null;
   if (urlCache.has(f.id)) return urlCache.get(f.id);
   let blob = await blobGet('t:' + f.id);
+  if (!blob && f.mini && !full) return f.mini;
   if (!blob && f.driveId && token() && navigator.onLine && /^image\//.test(f.mime || '')) {
     try {
       const full = await (await api(`${DRIVE}/files/${f.driveId}?alt=media`, {}, { raw: true })).blob();

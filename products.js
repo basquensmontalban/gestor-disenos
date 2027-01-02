@@ -1,6 +1,7 @@
 // Productos: lo que se vende de cada obra. Su ficha, su siguiente paso, crear varios de una vez y sus ajustes.
 import { adsBlock, adsNow } from './publicar.js';
 import { postsOf } from './anuncios.js';
+import { cutsOf, alphaCls, wearName } from './fondo.js';
 import * as st from './store.js';
 import { setDeviceIn } from './device.js';
 import { METHODS, SCAL_LEVELS, VARIANT_STATES, VATS } from './types.js';
@@ -169,7 +170,16 @@ function phaseField(v, refresh) {
     h('div', { class: 'phpick' }, opts.map((o) => h('button', { class: 'pho' + (o.id === v.phase ? ' on' : '') + (o.x ? '' : ' none'), 'aria-pressed': String(o.id === v.phase), onclick: () => set(o.id === v.phase ? '' : o.id) }, h('span', { class: 'phoi' }, pic(o)), o.l))),
     v.phase && !mine.length ? h('div', { class: 'note-box', style: 'margin-top:8px' }, `Este diseño no tiene todavía ninguna imagen en «${phaseName(v.phase)}». `, h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => uploadPhase() }, 'Subirla')) : null,
     mine.length ? h('button', { class: 'linkbtn', onclick: () => openImage(mine[0], { onChange: refresh }) }, 'Ver o descargar su imagen') : null,
-    !v.phase ? h('p', { class: 'hint' }, 'Sin elegir, vale cualquiera de las imágenes del diseño.') : null);
+    !v.phase ? h('p', { class: 'hint' }, 'Sin elegir, vale cualquiera de las imágenes del diseño.') : null,
+    garmentCuts(v, type, refresh));
+}
+// En prenda se imprime el dibujo sin fondo: cuáles hay y para qué color de prenda es cada uno.
+function garmentCuts(v, type, refresh) {
+  if (!(type?.supports || []).some((x) => x.code === v.support && x.garment)) return null;
+  const l = cutsOf(v.workId).filter((f) => !v.phase || f.phase === v.phase);
+  return h('div', { style: 'margin-top:10px' }, h('span', { class: 'lbl' }, 'Dibujo sin fondo para imprimir'),
+    l.length ? h('div', { class: 'pgrid' }, l.map((f) => h('button', { class: 'pth' + alphaCls(f), onclick: () => openFile(f.id, { onChange: refresh }) }, h('span', { class: 'ph' }, icon('image')), thumbImg(f), h('span', { class: 'phase' }, wearName(f.wear) || 'Sin decidir'))))
+      : h('p', { class: 'hint' }, `No hay ninguno${v.phase ? ` en «${phaseName(v.phase)}»` : ''}. En prenda, el fondo del papel también se imprimiría. `, h('button', { class: 'linkbtn', style: 'padding:0', onclick: () => uploadPhase() }, 'Subirlo')));
 }
 const phaseSelect = (value, set) => select([['', 'Sin fase concreta'], ...phases()], value || '', { onchange: (e) => set(e.target.value) });
 

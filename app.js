@@ -11,7 +11,8 @@ import { DESTS, SELL } from './types.js';
 import { thumbImg, looksLikePhoto } from './files.js';
 import { openWork, currentWorkId } from './work.js';
 import { bulkProducts } from './products.js';
-import { openPhases, usesPhases } from './phases.js';
+import { openPhases, usesPhases, uploadPhase, matchWork, sure, isImage } from './phases.js';
+import { cutsOf } from './fondo.js';
 import { quickAdd, captureNow, openInbox } from './capture.js';
 import { renderSettings, openSettings, welcome, whoCheck, askOwner } from './settings.js';
 import { renderNumbers } from './numbers.js';
@@ -63,15 +64,16 @@ function matchesQuery(w, tokens) {
 }
 
 // ── Filtros ────────────────────────────────────────────────
-const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag', 'prod', 'pub'];
+const F_KEYS = ['mine', 'author', 'state', 'dest', 'sell', 'theme', 'collection', 'tag', 'prod', 'pub', 'bg'];
 const noFilters = () => Object.fromEntries(F_KEYS.map((k) => [k, k === 'mine' ? false : '']));
 // Los filtros puestos, con palabras (para avisar de que no se está viendo todo).
 function filterNames(f = D.filters) {
   return [f.mine && D.person && 'Lo mío', f.author && (st.person(f.author)?.name || 'Autor'), f.state, f.dest && (f.dest === '-' ? 'Sin destino' : destName(f.dest)),
-    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod), f.pub && PUB[f.pub]].filter(Boolean);
+    f.sell && (f.sell === '-' ? 'Tienda o personal sin decidir' : st.menuName('sell', f.sell)), f.theme, f.collection, f.tag, f.prod && prodName(f.prod), f.pub && PUB[f.pub], f.bg && CUT[f.bg]].filter(Boolean);
 }
 const prodKinds = () => { const m = new Map(); for (const t of st.types()) if (!D.typeTab || t.id === D.typeTab) for (const x of t.supports || []) if (!x.hidden && !m.has(x.name)) m.set(x.name, x.name); return [...m.keys()]; };
 const prodName = (x) => (x === '-' ? 'Sin productos' : `Con ${x.toLowerCase()}`);
+const CUT = { sin: 'Con dibujo sin fondo', no: 'Les falta el dibujo sin fondo' };
 const PUB = { no: 'Sin publicar', si: 'Publicados' };
 const activeFilters = () => F_KEYS.filter((k) => D.filters[k]).length + (onlyReview ? 1 : 0);
 // Obras de las que aún no se ha decidido nada que vender (las que ya tienen destino no cuentan).
@@ -89,6 +91,7 @@ function passes(w, { type = true, personal = false } = {}) {
   if (f.theme && !(w.themes || []).includes(f.theme)) return false;
   if (f.collection && w.collection !== f.collection) return false;
   if (f.tag && !(w.tags || []).includes(f.tag)) return false;
+  if (f.bg && (!usesPhases(w) || (cutsOf(w.id).length > 0) !== (f.bg === 'sin'))) return false;
   if (f.prod === '-' && !noProducts(w)) return false;
   // Producto y publicación van juntos: «Láminas sin publicar» son las que tienen una lámina que no está publicada.
   if ((f.prod && f.prod !== '-') || f.pub) if (!st.variantsOf(w.id).some((v) => (!f.prod || f.prod === '-' || v.supportName === f.prod) && (!f.pub || (f.pub === 'si' ? v.state === 'Publicada' : !['Publicada', 'Retirada'].includes(v.state))))) return false;
@@ -125,6 +128,7 @@ function filterSheet() {
       opt('Tienda o personal', 'sell', [...SELL, ['-', 'Sin decidir']], 'Todas menos las personales'),
       opt('Productos', 'prod', [['-', 'Sin productos todavía'], ...prodKinds().map((x) => [x, prodName(x)])], 'Todas'),
       opt('Publicación', 'pub', [['no', 'Con productos sin publicar'], ['si', 'Con productos publicados']], 'Todas'),
+      opt('Dibujo sin fondo', 'bg', [['sin', 'Lo tienen'], ['no', 'Les falta']], 'Todas'),
       opt('Temática', 'theme', uniq(ws.flatMap((w) => w.themes || [])).map((x) => [x, x])),
       opt('Colección', 'collection', uniq(ws.map((w) => w.collection)).map((x) => [x, x])),
       opt('Etiqueta', 'tag', (st.S.settings.tags || []).map((x) => [x, x])),
@@ -476,16 +480,21 @@ async function start() {
     if (Date.now() - lastAuto >= 60e3) { lastAuto = Date.now(); st.runFixed(); g.syncNow(); }
   }, 5000);
 
-  // En el ordenador: soltar una foto sobre la galería abre el alta rápida; varias (o escaneos TIFF), el modo ficha a ficha.
+  // En el ordenador: soltar imágenes en la app las lleva a su diseño. Las que no se reconocen, en Diseños: una foto abre el alta rápida; varias (o escaneos TIFF), el modo ficha a ficha.
   const main = $('#main');
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-  main.addEventListener('dragover', (e) => { if (tab === 'works' && hasFiles(e)) { e.preventDefault(); main.classList.add('drop-on'); } });
+  main.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); main.classList.add('drop-on'); } });
   main.addEventListener('dragleave', (e) => { if (!main.contains(e.relatedTarget)) main.classList.remove('drop-on'); });
   main.addEventListener('drop', (e) => {
-    if (tab !== 'works' || !hasFiles(e)) return;
+    if (!hasFiles(e)) return;
     e.preventDefault();
     main.classList.remove('drop-on');
-    const files = [...e.dataTransfer.files];
+    // Las que llevan el código o el nombre de un diseño van solas a él; un ZIP se abre para mirar lo que trae.
+    const all = [...e.dataTransfer.files], mine = all.filter((f) => /\.zip$/i.test(f.name) || (isImage(f.name) && sure(matchWork(f.name), f.name)));
+    if (mine.length || (tab !== 'works' && all.some((f) => isImage(f.name)))) uploadPhase({ files: tab === 'works' ? mine : all });
+    if (tab !== 'works') return;
+    const files = all.filter((f) => !mine.includes(f));
+    if (!files.length) return;
     const imgs = files.filter(isScanImage);
     // Varias imágenes (o algún TIFF): ficha a ficha. Una sola foto: el alta rápida de siempre.
     if (imgs.length > 1 || imgs.some((f) => /\.tiff?$/i.test(f.name) || f.type === 'image/tiff')) startScans(imgs);

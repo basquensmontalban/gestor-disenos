@@ -2,6 +2,7 @@
 import { openWriter } from './redactar.js';
 import { workListBlock } from './listas.js';
 import { itemsOfWork } from './todo.js';
+import { bgOf, cutsOf, alphaCls, wearName } from './fondo.js';
 import * as st from './store.js';
 import * as g from './google.js';
 import { blobGet } from './db.js';
@@ -11,7 +12,7 @@ import { fmtSize } from './media.js';
 import { addPhotos, addAttachments, looksLikePhoto, thumbImg, openPhoto, openFile, checkBadge, scansOf, scanButtons, scanHint } from './files.js';
 import { streetSection } from './street.js';
 import { productsBlock } from './products.js';
-import { phaseName, usesPhases, classify } from './phases.js';
+import { phaseName, usesPhases, classify, uploadPhase, matchWork, isImage } from './phases.js';
 export { openProduct as openVariant } from './products.js';
 import { h, icon, badge, field, inp, numInput, num, toggle, select, toast, openSheet, confirmSheet, pickFiles, chips, suggestInput, tagsInput, fmtDateTime, nav, setKids } from './ui.js';
 
@@ -236,6 +237,9 @@ export function openWork(id) {
         h('button', { class: 'pth add', onclick: pickPhotos }, icon('plus'), 'Fotos')),
       photos.length && usesPhases(w) ? h('button', { class: 'linkbtn', onclick: () => classify({ workId: id }) }, 'Cambiar las fases') : null,
       h('p', { class: 'hint' }, usesPhases(w) && st.S.settings.phaseKeep !== false ? 'Se guardan reducidas. De los dibujos se guarda también el original.' : 'Se guardan reducidas. Los originales, en vuestro álbum de Google Fotos.'),
+      cutsOf(id).length ? [h('div', { class: 'lbl', style: 'margin-top:12px' }, 'Sin fondo'), h('div', { class: 'pgrid' }, cutsOf(id).map((f) => h('button', { class: 'pth' + alphaCls(f), onclick: () => openFile(f.id, { onChange: () => s.refresh(true) }) },
+        h('span', { class: 'ph' }, icon('image')), thumbImg(f), !f.driveId ? h('span', { class: 'pend', title: 'Pendiente de subir a Drive' }, icon('cloud')) : null,
+        h('span', { class: 'phase' }, [phaseName(f.phase), wearName(f.wear)].filter(Boolean).join(' · ') || 'Sin fondo'))))] : null,
       scansOf(id).map((f) => h('div', { class: 'scanbox' }, h('b', {}, 'Escaneo'), h('small', { class: 'muted' }, ' ' + (f.dname || f.orig)), scanButtons(f), h('p', { class: 'hint' }, scanHint(f)))),
     );
 
@@ -245,7 +249,7 @@ export function openWork(id) {
         h('span', { class: 'ficon' }, /^image\//.test(f.mime || '') ? [h('span', { class: 'ph' }, icon('file')), thumbImg(f)] : icon('file')),
         h('div', { class: 'row-main' },
           h('div', { class: 'row-title' }, f.dname || f.orig),
-          h('div', { class: 'row-sub' }, [f.role || 'archivo', fmtSize(f.size), f.driveId ? 'en Drive' : 'pendiente de subir'].join(' · '))),
+          h('div', { class: 'row-sub' }, [bgOf(f) === 'sin' && (f.role || 'archivo') === 'archivo' ? 'sin fondo' : f.role || 'archivo', fmtSize(f.size), f.driveId ? 'en Drive' : 'pendiente de subir'].join(' · '))),
         checkBadge(f, w),
         icon('chevron'))),
       h('button', { class: 'btn block', onclick: pickAttachments }, icon('plus'), 'Añadir archivo'),
@@ -310,7 +314,11 @@ export function openWork(id) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     sheetEl.classList.remove('drop-on');
-    const files = [...e.dataTransfer.files];
+    const all = [...e.dataTransfer.files];
+    // Si el nombre lleva el código de otro diseño, va a ese.
+    const other = all.filter((f) => { const m = isImage(f.name) && matchWork(f.name); return m && m.how === 'code' && m.workId !== id; }), files = all.filter((f) => !other.includes(f));
+    if (other.length) uploadPhase({ files: other });
+    if (!files.length) return;
     const ph = files.filter(looksLikePhoto);
     const at = files.filter((f) => !looksLikePhoto(f));
     if (ph.length) await addPhotos(ph, { workId: id });

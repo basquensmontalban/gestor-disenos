@@ -24,6 +24,8 @@ export const DESTS = [['', 'Sin decidir'], ['vendida', 'Vendida'], ['regalada', 
 export const SELL = [['si', 'Para la tienda'], ['quiza', 'Susceptible de tienda'], ['no', 'Personal']];
 // En qué punto está cada imagen de un diseño (phases.js). La app reconoce sola las de fábrica.
 export const PHASES = [['lapiz', 'Lápiz'], ['linea', 'Línea'], ['acuarela', 'Acuarela'], ['fachada', 'Foto con fachada'], ['lugar', 'Foto del lugar'], ['vector', 'Línea vectorizada']];
+// Para qué prendas vale una imagen sin fondo (fondo.js).
+export const WEARS = [['claras', 'Prendas claras'], ['oscuras', 'Prendas oscuras'], ['todas', 'Cualquier prenda']];
 export const PHOTO_TAGS = [['', 'Sin etiqueta'], ['proceso', 'Proceso'], ['final', 'Pieza final'], ['contraluz', 'A contraluz'], ['mockup', 'Mockup']];
 export const VATS = [[21, '21 %'], [10, '10 %'], [4, '4 %'], [0, '0 %']];
 export const DECISIONS = [['aprobada', 'Aprobada'], ['descartada', 'Descartada'], ['repetir', 'Repetir prueba']];

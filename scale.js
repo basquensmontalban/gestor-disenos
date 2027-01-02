@@ -14,6 +14,13 @@ export function fitSize(w, h, box) {
   k = Math.min(k, Math.sqrt(MAX_MP / (w * h)));
   return { w: Math.max(1, Math.floor(w * k + 1e-6)), h: Math.max(1, Math.floor(h * k + 1e-6)), k };
 }
+// El mismo dibujo, a su tamaño de verdad, con menos puntos por pulgada: un escaneo de 1.200 ppp queda a la mitad de píxeles.
+// Si el archivo no dice su resolución se toma como 1.200, que es como escaneáis. Nunca amplía.
+export const MID = 600, GUESS = 1200;
+export function pppSize(w, h, src, ppp = MID) {
+  const k = Math.min(1, ppp / (src || GUESS), Math.sqrt(100e6 / (w * h)));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k };
+}
 // Lo que mide impreso a 300 ppp, en centímetros.
 export const cmAt = (px) => Math.round((px / PPP) * 2.54);
 
@@ -135,20 +142,22 @@ export async function encodeJpeg(rgb, w, h, quality, { icc = null, ppp = PPP } =
   return new Blob(chunks, { type: 'image/jpeg' });
 }
 
-// blob → JPG reducido. onStep(0…1) para enseñar cómo va. Si pesa más de maxMB, baja un poco la calidad.
-export async function reduceScan(blob, name, { box, maxMB = 20, onStep = () => {} }) {
-  let red, size, W, H, icc = null, t = Date.now();
+// blob → JPG reducido, para llenar «box» o, con ppp, a esa resolución (src: la que tiene el original, si se sabe).
+// onStep(0…1) para enseñar cómo va. Si pesa más de maxMB, baja un poco la calidad.
+export async function reduceScan(blob, name, { box, ppp = 0, src = null, maxMB = 20, onStep = () => {} }) {
+  const fit = (w, h, own) => (ppp ? pppSize(w, h, own || src, ppp) : fitSize(w, h, box));
+  let from = src, red, size, W, H, icc = null, t = Date.now();
   const feed = async (d, first, rows) => { for (let y = 0; y < rows; y++) red.row(d, y * W * 3, first + y); onStep(0.75 * (first + rows) / H); if (Date.now() - t > 60) { await pause(); t = Date.now(); } };
   if (/\.tiff?$/i.test(name || '') || blob.type === 'image/tiff') {
     await eachTiffRows(blob, async (d, first, rows, info) => {
-      if (!d) { W = info.w; H = info.h; icc = info.iccBytes; size = fitSize(W, H, box); red = reducer(W, H, size.w, size.h); return; }
+      if (!d) { W = info.w; H = info.h; icc = info.iccBytes; from = info.ppp || src; size = fit(W, H, info.ppp); red = reducer(W, H, size.w, size.h); return; }
       await feed(d, first, rows);
     });
   } else {
     // JPG o PNG: el navegador lo abre y se lee por franjas.
     const bmp = await decodeImage(blob);
     W = bmp.width || bmp.naturalWidth; H = bmp.height || bmp.naturalHeight;
-    size = fitSize(W, H, box); red = reducer(W, H, size.w, size.h);
+    size = fit(W, H); red = reducer(W, H, size.w, size.h);
     const c = document.createElement('canvas'); c.width = W; c.height = Math.min(256, H);
     const x = c.getContext('2d', { willReadFrequently: true });
     for (let y = 0; y < H; y += c.height) {
@@ -161,7 +170,8 @@ export async function reduceScan(blob, name, { box, maxMB = 20, onStep = () => {
     bmp.close?.();
   }
   let out;
-  for (const q of [92, 86, 80, 72, 62, 50]) { out = await encodeJpeg(red.out, size.w, size.h, q, { icc }); onStep(0.95); if (out.size <= maxMB * 1048576) break; }
+  const at = ppp ? Math.round((from || GUESS) * size.k) : PPP;      // lo que se escribe en el JPG
+  for (const q of [...(ppp ? [95] : []), 92, 86, 80, 72, 62, 50]) { out = await encodeJpeg(red.out, size.w, size.h, q, { icc, ppp: at }); onStep(0.95); if (out.size <= maxMB * 1048576) break; }
   onStep(1);
-  return { blob: out, w: size.w, h: size.h };
+  return { blob: out, w: size.w, h: size.h, ppp: at, guessed: !!ppp && !from };
 }

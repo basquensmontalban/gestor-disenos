@@ -6,7 +6,7 @@ Funciona en móvil, tableta y ordenador, también sin conexión, y se sincroniza
 - **El código** está en GitHub (es público, pero no contiene ningún dato vuestro).
 - **Los datos, las fotos y los archivos** están en vuestro Drive, carpeta «Tienda», y solo se ven con vuestra cuenta de Google.
 
-Versión 0.30.0 · fases 1 a 6 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, paquetes de tipos y exportación, y anuncios con su registro), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
+Versión 0.32.1 · fases 1 a 6 de la especificación (obras, productos y números, comprobación de archivos de impresión, muestras y registro de la calle, paquetes de tipos y exportación, y anuncios con su registro), más la conexión con la tienda online, la pestaña Web, la de Economía, la de Existencias, la de Proveedores y las fichas de escaneos ficha a ficha.
 
 ---
 
@@ -23,7 +23,7 @@ Se aprovecha lo que ya hicisteis para «Inventario de casa»: la misma cuenta de
 5. Pulsa el botón verde **Create repository**.
 6. En la página que aparece, pulsa el enlace **uploading an existing file**.
 7. Abre en tu ordenador la carpeta `gestor-disenos` (la que sale al descomprimir el ZIP). Selecciona **todos los archivos de dentro** (Ctrl + A) y arrástralos a la página de GitHub. Arrastra los archivos, no la carpeta.
-8. Espera a que termine la barra de subida. Deben aparecer 76 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
+8. Espera a que termine la barra de subida. Deben aparecer 77 archivos. (`config.js` no va en el ZIP para no borrar el ID que ya pegasteis. Si algún día empezáis de cero en un repositorio vacío, pedídselo a Claude.)
 9. Abajo, pulsa el botón verde **Commit changes**.
 10. Arriba, pulsa **Settings** (el de la fila del repositorio, con una rueda dentada).
 11. En el menú de la izquierda, pulsa **Pages**.
@@ -395,11 +395,28 @@ Al final de Listas, el plan entero en partes que se pliegan. La flecha del títu
 
 Las duraciones son una estimación para dos o tres horas a la semana. Lo legal y los precios se consultaron el 30 de diciembre de 2026: confirmadlo con la gestoría.
 
+### Imágenes con y sin fondo
+
+Arrastra las imágenes a la app, todas juntas o en un ZIP, desde cualquier pestaña. Cada una va sola a su diseño y queda clasificada. En el móvil: **Diseños › Imágenes por fase › Subir archivos**.
+
+- **A qué diseño va**: por el código del nombre (`D004_…`), por un código anterior o por el nombre del diseño (`casitas-de-porto_…`). Las que no lo dicen se quedan en la lista: eliges el diseño o lo creas de un toque con el nombre del archivo.
+- **Qué fase es**: por el nombre (lápiz, línea, acuarela, delineador…) y, si no lo dice, por el dibujo: con color es acuarela; sin color, línea o lápiz.
+- **Si tiene fondo**: lo mira en la imagen. Si el nombre dice «sin fondo» pero lo tiene, avisa y no la guarda sola.
+- **Para qué prendas vale**: la línea negra y el lápiz, para claras; la línea blanca, para oscuras; con relleno o acuarela, para cualquiera. Es una propuesta. Las opciones se cambian en Ajustes › Menús y listas › Para qué prendas.
+- Al terminar sale lo que ha hecho, para corregirlo ahí mismo o deshacerlo todo.
+- Las que ya estaban (mismo nombre y mismo peso) no se repiten, y las vistas de comprobación se quedan fuera.
+- Las que no tienen fondo se guardan enteras, sin pasarlas a JPG. Las que subisteis antes de la 0.32 se corrigen solas, y un aviso ofrece quitar las fotos con fondo blanco que dejaron.
+
+Dónde se ven: en la ficha del diseño, apartado **Fotos › Sin fondo**; en cada camiseta, sudadera o bolsa, como **Dibujo sin fondo para imprimir**; en el filtro **Dibujo sin fondo** de Diseños (lo tienen o les falta); y en **Imágenes por fase**, para verlas, cambiarlas de golpe y descargarlas.
+
+Para que pregunte siempre antes de guardar: Ajustes › Fases de las imágenes › **Guardar solas las que se reconocen**.
+
 ### Descargar escaneos
 
-En la sección **Fotos** de la obra, al abrir una foto y en la ficha del archivo hay dos botones por escaneo:
+En la sección **Fotos** de la obra, al abrir una foto y en la ficha del archivo hay tres botones por escaneo:
 
 - **Tamaño real**: el archivo original, tal cual.
+- **600 ppp**: un JPG con el dibujo a su tamaño real y la resolución a 600 ppp. Un escaneo de 1.200 ppp queda a la mitad de píxeles por lado. Pesa 30 MB como mucho, para poder adjuntarlo. Si el escaneo ya es de 600 ppp o menos, no sale; si el archivo no dice su resolución, se toma como 1.200. También está al descargar todas las imágenes de una fase.
 - **Recomendado**: un JPG a 300 ppp con los píxeles que pide el soporte más exigente de Comprobaciones (de fábrica, 3.600 × 4.800 para camiseta). No se amplía nunca y pesa 20 MB como mucho. El tamaño y el peso se cambian en Ajustes › Fotos y archivos.
 
 ### Comprobación de archivos de impresión
@@ -625,7 +642,7 @@ Llegará en las fases siguientes:
 
 ## Actualizar la app
 
-**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 76; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
+**Si ya tenías subida una versión anterior**: en el repositorio de GitHub, pulsa **Add file → Upload files**, arrastra **todos los archivos de la carpeta nueva** (son 77; `config.js` no está, así no pierdes el ID que pegaste) y pulsa **Commit changes**. Los archivos con el mismo nombre se sustituyen solos. Después, en cada aparato: Ajustes › Versión y actualizaciones › **Buscar actualización**.
 
 Al cambiar archivos en GitHub por tu cuenta, hay que subir también el número de versión en dos sitios: `VERSION` en `version.js` y `VERSION` en `sw.js` (por ejemplo, `gd-v0.13.1`).
 Los aparatos cogen la versión nueva la segunda vez que abren la app, o con Ajustes › Versión y actualizaciones › **Buscar actualización**.
